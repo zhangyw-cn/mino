@@ -76,11 +76,7 @@ function TreeLines({
 
   if (segments.length === 0) return null;
   return (
-    <span
-      data-testid="tree-lines"
-      className="pointer-events-none absolute inset-y-0 left-0"
-      aria-hidden
-    >
+    <span className="mino-tree-lines pointer-events-none absolute inset-y-0 left-0" aria-hidden>
       {segments}
     </span>
   );

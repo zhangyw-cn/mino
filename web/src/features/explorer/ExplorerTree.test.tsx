@@ -21,6 +21,85 @@ const root: TreeNode = {
   ],
 };
 
+const siblingsRoot: TreeNode = {
+  name: "",
+  path: "",
+  type: "dir",
+  children: [
+    {
+      name: "docs",
+      path: "docs",
+      type: "dir",
+      children: [
+        { name: "a.md", path: "docs/a.md", type: "file", children: [] },
+        { name: "b.md", path: "docs/b.md", type: "file", children: [] },
+      ],
+    },
+  ],
+};
+
+const lastOnlyChainRoot: TreeNode = {
+  name: "",
+  path: "",
+  type: "dir",
+  children: [
+    {
+      name: "only",
+      path: "only",
+      type: "dir",
+      children: [
+        {
+          name: "nested",
+          path: "only/nested",
+          type: "dir",
+          children: [
+            { name: "leaf.md", path: "only/nested/leaf.md", type: "file", children: [] },
+          ],
+        },
+      ],
+    },
+  ],
+};
+
+function treeLines(row: HTMLElement): HTMLElement | null {
+  return row.querySelector(".mino-tree-lines");
+}
+
+function guideSpans(row: HTMLElement): HTMLElement[] {
+  const lines = treeLines(row);
+  if (!lines) return [];
+  return Array.from(lines.querySelectorAll(":scope > span"));
+}
+
+function hasParentBottomContinuation(row: HTMLElement, parentColX: number): boolean {
+  return guideSpans(row).some(
+    (span) =>
+      span.style.left === `${parentColX}px` &&
+      span.style.top === "11px" &&
+      span.style.bottom === "0px" &&
+      span.className.includes("w-px"),
+  );
+}
+
+function hasFolderStub(row: HTMLElement, colX: number): boolean {
+  return guideSpans(row).some(
+    (span) =>
+      span.style.left === `${colX}px` &&
+      span.style.top === "19px" &&
+      span.style.bottom === "0px" &&
+      span.className.includes("w-px"),
+  );
+}
+
+function hasFullAncestorVertical(row: HTMLElement, colX: number): boolean {
+  return guideSpans(row).some(
+    (span) =>
+      span.style.left === `${colX}px` &&
+      span.className.includes("inset-y-0") &&
+      span.className.includes("w-px"),
+  );
+}
+
 afterEach(() => cleanup());
 
 describe("ExplorerTree", () => {
@@ -92,7 +171,7 @@ describe("ExplorerTree", () => {
     expect(view.container.textContent).not.toContain("▶");
   });
 
-  it("draws tree lines on nested rows but not on depth-0 files", () => {
+  it("draws aria-hidden tree lines on nested rows but not on depth-0 files", () => {
     const view = render(
       <ExplorerTree
         root={root}
@@ -103,10 +182,70 @@ describe("ExplorerTree", () => {
       />,
     );
     const nested = within(view.container).getByRole("button", { name: "sample.md" });
-    expect(nested.querySelector('[data-testid="tree-lines"]')).not.toBeNull();
+    const lines = treeLines(nested);
+    expect(lines).not.toBeNull();
+    expect(lines!.getAttribute("aria-hidden")).toBe("true");
     const topFile = within(view.container).getByRole("button", { name: "hello.html" });
-    expect(topFile.querySelector('[data-testid="tree-lines"]')).toBeNull();
+    expect(treeLines(topFile)).toBeNull();
     expect(topFile.style.paddingLeft).toBe("8px");
+  });
+
+  it("continues the parent vertical for non-last siblings and truncates for last", () => {
+    const view = render(
+      <ExplorerTree
+        root={siblingsRoot}
+        expandedPaths={new Set(["", "docs"])}
+        selectedPath=""
+        onToggleExpand={() => {}}
+        onOpenPath={() => {}}
+      />,
+    );
+    const first = within(view.container).getByRole("button", { name: "a.md" });
+    const last = within(view.container).getByRole("button", { name: "b.md" });
+    expect(hasParentBottomContinuation(first, 16)).toBe(true);
+    expect(hasParentBottomContinuation(last, 16)).toBe(false);
+  });
+
+  it("draws a folder stub under expanded non-empty folders only", () => {
+    const expanded = render(
+      <ExplorerTree
+        root={root}
+        expandedPaths={new Set(["", "docs"])}
+        selectedPath=""
+        onToggleExpand={() => {}}
+        onOpenPath={() => {}}
+      />,
+    );
+    const openFolder = within(expanded.container).getByRole("button", { name: "docs" });
+    expect(hasFolderStub(openFolder, 16)).toBe(true);
+    cleanup();
+
+    const collapsed = render(
+      <ExplorerTree
+        root={root}
+        expandedPaths={new Set([""])}
+        selectedPath=""
+        onToggleExpand={() => {}}
+        onOpenPath={() => {}}
+      />,
+    );
+    const closedFolder = within(collapsed.container).getByRole("button", { name: "docs" });
+    expect(treeLines(closedFolder)).toBeNull();
+  });
+
+  it("omits ancestor verticals when an ancestor was the last sibling", () => {
+    const view = render(
+      <ExplorerTree
+        root={lastOnlyChainRoot}
+        expandedPaths={new Set(["", "only", "only/nested"])}
+        selectedPath=""
+        onToggleExpand={() => {}}
+        onOpenPath={() => {}}
+      />,
+    );
+    const leaf = within(view.container).getByRole("button", { name: "leaf.md" });
+    expect(treeLines(leaf)).not.toBeNull();
+    expect(hasFullAncestorVertical(leaf, 16)).toBe(false);
   });
 
   it("does not render children when a folder is collapsed", () => {

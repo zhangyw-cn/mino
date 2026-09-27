@@ -42,9 +42,9 @@ Do not add a new package or Explorer container. Do not mount `WorkbenchApp` in t
 
 **Interfaces:**
 - Consumes: existing `ExplorerTree` props (`root`, `expandedPaths`, `selectedPath`, `onToggleExpand`, `onOpenPath`)
-- Produces: updated/added tests that fail until Task 2 lands (no chevron SVG; nested rows expose `data-testid="tree-lines"`)
+- Produces: updated/added tests that fail until Task 2 lands (no chevron SVG; nested rows expose `.mino-tree-lines`)
 
-- [ ] **Step 1: Replace the unicode-twistie test and add no-chevron + nested guides tests**
+- [x] **Step 1: Replace the unicode-twistie test and add no-chevron + nested guides tests**
 
 In `web/src/features/explorer/ExplorerTree.test.tsx`, replace the existing `does not use a unicode twistie` test with these two tests (keep all other tests unchanged):
 
@@ -76,20 +76,20 @@ In `web/src/features/explorer/ExplorerTree.test.tsx`, replace the existing `does
       />,
     );
     const nested = within(view.container).getByRole("button", { name: "sample.md" });
-    expect(nested.querySelector('[data-testid="tree-lines"]')).not.toBeNull();
+    expect(nested.querySelector(".mino-tree-lines")).not.toBeNull();
     const topFile = within(view.container).getByRole("button", { name: "hello.html" });
-    expect(topFile.querySelector('[data-testid="tree-lines"]')).toBeNull();
+    expect(topFile.querySelector(".mino-tree-lines")).toBeNull();
     expect(topFile.style.paddingLeft).toBe("8px");
   });
 ```
 
-- [ ] **Step 2: Run the ExplorerTree tests and confirm the new assertions fail**
+- [x] **Step 2: Run the ExplorerTree tests and confirm the new assertions fail**
 
 Run: `cd web && npx vitest run src/features/explorer/ExplorerTree.test.tsx`
 
 Expected: FAIL — folder row still has two SVGs (chevron + folder) and/or still contains the chevron path `M6 4v8l6-4z`. Existing click/indent/selection tests may still pass.
 
-- [ ] **Step 3: Commit the failing tests**
+- [x] **Step 3: Commit the failing tests**
 
 ```bash
 git add web/src/features/explorer/ExplorerTree.test.tsx
@@ -114,7 +114,7 @@ EOF
   - `TreeRow` gains `isLast: boolean` and `ancestorLastFlags: boolean[]`
   - Public `ExplorerTree` props unchanged
 
-- [ ] **Step 1: Replace `IndentGuides` with `TreeLines` and wire sibling flags**
+- [x] **Step 1: Replace `IndentGuides` with `TreeLines` and wire sibling flags**
 
 Rewrite `web/src/features/explorer/ExplorerTree.tsx` to this full file:
 
@@ -197,11 +197,7 @@ function TreeLines({
 
   if (segments.length === 0) return null;
   return (
-    <span
-      data-testid="tree-lines"
-      className="pointer-events-none absolute inset-y-0 left-0"
-      aria-hidden
-    >
+    <span className="mino-tree-lines pointer-events-none absolute inset-y-0 left-0" aria-hidden>
       {segments}
     </span>
   );
@@ -337,13 +333,13 @@ export function ExplorerTree({
 }
 ```
 
-- [ ] **Step 2: Run ExplorerTree tests and confirm they pass**
+- [x] **Step 2: Run ExplorerTree tests and confirm they pass**
 
 Run: `cd web && npx vitest run src/features/explorer/ExplorerTree.test.tsx`
 
 Expected: PASS — all tests green, including no-chevron and nested tree-lines.
 
-- [ ] **Step 3: Commit the implementation**
+- [x] **Step 3: Commit the implementation**
 
 ```bash
 git add web/src/features/explorer/ExplorerTree.tsx
@@ -365,19 +361,19 @@ EOF
 - Consumes: Task 2 `ExplorerTree` source
 - Produces: updated embed assets for the Go binary
 
-- [ ] **Step 1: Run the full web test suite**
+- [x] **Step 1: Run the full web test suite**
 
 Run: `cd web && npm test`
 
 Expected: PASS
 
-- [ ] **Step 2: Rebuild the embedded UI**
+- [x] **Step 2: Rebuild the embedded UI**
 
 Run: `cd web && npm run build`
 
 Expected: exits 0; `internal/ui/dist` updates.
 
-- [ ] **Step 3: Commit the embed rebuild**
+- [x] **Step 3: Commit the embed rebuild**
 
 ```bash
 git add internal/ui/dist
@@ -399,5 +395,5 @@ EOF
 | L-lines under icon centers, last-sibling truncate | Task 2 `TreeLines` rules |
 | Folder stub when expanded with children | Task 2 `showFolderStub` |
 | Expand All / Collapse All / WorkbenchApp unchanged | No task touches them |
-| Tests: no chevron + nested `data-testid="tree-lines"` | Task 1 |
+| Tests: no chevron + nested `.mino-tree-lines` | Task 1 |
 | Rebuild embed | Task 3 |
