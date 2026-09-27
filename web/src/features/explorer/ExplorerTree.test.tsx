@@ -76,7 +76,7 @@ describe("ExplorerTree", () => {
     expect(nested.style.paddingLeft).toBe("24px");
   });
 
-  it("does not use a unicode twistie", () => {
+  it("does not render a chevron twistie on folder rows", () => {
     const view = render(
       <ExplorerTree
         root={root}
@@ -86,7 +86,27 @@ describe("ExplorerTree", () => {
         onOpenPath={() => {}}
       />,
     );
+    const folder = within(view.container).getByRole("button", { name: "docs" });
+    expect(folder.querySelectorAll("svg")).toHaveLength(1);
+    expect(folder.innerHTML).not.toContain("M6 4v8l6-4z");
     expect(view.container.textContent).not.toContain("▶");
+  });
+
+  it("draws tree lines on nested rows but not on depth-0 files", () => {
+    const view = render(
+      <ExplorerTree
+        root={root}
+        expandedPaths={new Set(["", "docs"])}
+        selectedPath=""
+        onToggleExpand={() => {}}
+        onOpenPath={() => {}}
+      />,
+    );
+    const nested = within(view.container).getByRole("button", { name: "sample.md" });
+    expect(nested.querySelector('[data-testid="tree-lines"]')).not.toBeNull();
+    const topFile = within(view.container).getByRole("button", { name: "hello.html" });
+    expect(topFile.querySelector('[data-testid="tree-lines"]')).toBeNull();
+    expect(topFile.style.paddingLeft).toBe("8px");
   });
 
   it("does not render children when a folder is collapsed", () => {
