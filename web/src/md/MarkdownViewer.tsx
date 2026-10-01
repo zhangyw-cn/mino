@@ -1,10 +1,7 @@
-import DOMPurify from "dompurify";
 import hljs from "highlight.js";
 import katex from "katex";
-import { marked } from "marked";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { closeMermaidFullscreen } from "../lib/mermaid-block";
-import { escapeHtml, preprocessMath } from "../lib/preprocess";
 import {
   kindId,
   parsePreviewMessage,
@@ -22,32 +19,6 @@ import { Toc } from "./Toc";
 
 export function encodePath(p: string): string {
   return p.split("/").map(encodeURIComponent).join("/");
-}
-
-function languageName(lang: unknown): string {
-  return String(lang || "")
-    .trim()
-    .split(/\s+/)[0];
-}
-
-marked.use({
-  gfm: true,
-  breaks: false,
-  renderer: {
-    code({ text, lang }) {
-      const name = languageName(lang);
-      const cls = name ? ' class="language-' + escapeHtml(name) + '"' : "";
-      return "<pre><code" + cls + ">" + escapeHtml(text) + "</code></pre>\n";
-    },
-  },
-});
-
-function sanitizeHtml(html: string): string {
-  return DOMPurify.sanitize(html, {
-    USE_PROFILES: { html: true },
-    ADD_ATTR: ["class", "id"],
-    FORBID_TAGS: ["script", "iframe", "object", "embed", "form"],
-  });
 }
 
 function postPreview(
@@ -169,9 +140,7 @@ export function MarkdownViewer({ initialPath }: { initialPath: string }) {
     });
   }, []);
 
-  const prepareHtml = useCallback((source: string, gen: number) => {
-    const parsed = marked.parse(preprocessMath(source)) as string;
-    const clean = sanitizeHtml(parsed);
+  const prepareHtml = useCallback((clean: string, gen: number) => {
     if (gen !== requestGen.current) return false;
     closeMermaidFullscreen();
     paintGenRef.current = gen;
@@ -184,11 +153,11 @@ export function MarkdownViewer({ initialPath }: { initialPath: string }) {
     async (rel: string, mode: LoadMode) => {
       const gen = ++requestGen.current;
       closeMermaidFullscreen();
-      let source: string;
+      let clean: string;
       try {
-        const res = await fetch("/api/raw/" + encodePath(rel), { cache: "no-store" });
+        const res = await fetch("/api/html/" + encodePath(rel), { cache: "no-store" });
         if (!res.ok) throw new Error("HTTP " + res.status);
-        source = await res.text();
+        clean = await res.text();
       } catch {
         if (gen !== requestGen.current) return;
         if (mode === "reload") {
@@ -203,7 +172,7 @@ export function MarkdownViewer({ initialPath }: { initialPath: string }) {
       const scrollX = mode === "reload" ? window.scrollX : 0;
       const scrollY = mode === "reload" ? window.scrollY : 0;
       try {
-        if (!prepareHtml(source, gen)) return;
+        if (!prepareHtml(clean, gen)) return;
         await waitForPaint(gen);
       } catch {
         if (gen !== requestGen.current) return;
@@ -211,7 +180,7 @@ export function MarkdownViewer({ initialPath }: { initialPath: string }) {
           postPreview(previewErrorMessage(rel));
           return;
         }
-        failPathChange(rel, "Failed to parse markdown.");
+        failPathChange(rel, "Failed to render markdown.");
         return;
       }
       if (gen !== requestGen.current) return;

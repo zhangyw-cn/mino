@@ -152,28 +152,18 @@ describe("MarkdownViewer", () => {
     });
   });
 
-  it("renders GFM table, task list, and fenced code into #content", async () => {
-    const source = [
-      "| Feature | Status |",
-      "| --- | --- |",
-      "| Preview | ok |",
-      "",
-      "- [x] done",
-      "- [ ] todo",
-      "",
-      "```js",
-      'const greeting = "hello";',
-      "```",
-    ].join("\n");
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue(
-        new Response(source, {
-          status: 200,
-          headers: { "Content-Type": "text/plain" },
-        }),
-      ),
+  it("fetches pre-rendered HTML from /api/html and renders it into #content", async () => {
+    const html = [
+      "<table><thead><tr><th>Feature</th><th>Status</th></tr></thead>",
+      "<tbody><tr><td>Preview</td><td>ok</td></tr></tbody></table>",
+      '<ul><li><input type="checkbox" checked disabled> done</li>',
+      '<li><input type="checkbox" disabled> todo</li></ul>',
+      '<pre><code class="language-js">const greeting = "hello";</code></pre>',
+    ].join("");
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(html, { status: 200, headers: { "Content-Type": "text/html" } }),
     );
+    vi.stubGlobal("fetch", fetchMock);
     const view = render(<MarkdownViewer initialPath="docs/gfm.md" />);
     await waitFor(() => {
       const content = view.container.querySelector("#content");
@@ -188,66 +178,30 @@ describe("MarkdownViewer", () => {
       const code = content?.querySelector("pre code.language-js");
       expect(code?.textContent).toContain("greeting");
     });
+    expect(String(fetchMock.mock.calls[0][0])).toBe("/api/html/docs/gfm.md");
   });
 
-  it("sanitizes script tags out of rendered markdown", async () => {
-    const source = '# Safe\n\n<script>alert("xss")</script>\n\npara';
+  it("shows an error when /api/html fails", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn().mockResolvedValue(
-        new Response(source, {
-          status: 200,
-          headers: { "Content-Type": "text/plain" },
-        }),
-      ),
+      vi.fn().mockResolvedValue(new Response("", { status: 500 })),
     );
-    const view = render(<MarkdownViewer initialPath="docs/xss.md" />);
+    const view = render(<MarkdownViewer initialPath="docs/bad.md" />);
     await waitFor(() => {
-      const content = view.container.querySelector("#content");
-      expect(content?.textContent).toMatch(/Safe/);
-      expect(content?.querySelector("script")).toBeNull();
-      expect(content?.innerHTML.toLowerCase()).not.toContain("<script");
-    });
-  });
-
-  it("rejects javascript: links and event-handler attributes", async () => {
-    const source = [
-      "# Safe",
-      "",
-      "[click](javascript:alert(1))",
-      "",
-      '<img src="x" onerror="alert(1)">',
-    ].join("\n");
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue(
-        new Response(source, {
-          status: 200,
-          headers: { "Content-Type": "text/plain" },
-        }),
-      ),
-    );
-    const view = render(<MarkdownViewer initialPath="docs/xss-attrs.md" />);
-    await waitFor(() => {
-      const content = view.container.querySelector("#content");
-      expect(content?.textContent).toMatch(/Safe/);
-      const hrefs = Array.from(content?.querySelectorAll("a[href]") ?? []).map((a) =>
-        (a.getAttribute("href") || "").toLowerCase(),
+      expect(view.container.querySelector("#error")?.textContent).toBe(
+        "Failed to load markdown.",
       );
-      expect(hrefs.every((h) => !h.startsWith("javascript:"))).toBe(true);
-      expect(content?.querySelector("[onerror]")).toBeNull();
-      expect(content?.innerHTML.toLowerCase()).not.toContain("onerror=");
     });
   });
 
   it("assigns heading ids and wires TOC nav links after paint", async () => {
-    const source = "# Alpha\n\n## Beta\n\n### Gamma\n";
+    const html = "<h1>Alpha</h1><h2>Beta</h2><h3>Gamma</h3>";
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue(
-        new Response(source, {
+        new Response(html, {
           status: 200,
-          headers: { "Content-Type": "text/plain" },
+          headers: { "Content-Type": "text/html" },
         }),
       ),
     );
