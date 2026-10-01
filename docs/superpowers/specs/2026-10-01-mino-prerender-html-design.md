@@ -64,7 +64,7 @@ MarkdownViewer:
 | `prerender.Renderer` | `CanHandle(path) bool`; `Render([]byte) (html string, error)` | format-specific libs |
 | `prerender.Cache` | Disk read/write/invalidate keyed by normalized rel | filesystem under `.mino` |
 | `prerender.Service` | Warm on scan; react to watcher; sync render on miss | Catalog events, Renderers, Cache |
-| `MarkdownRenderer` | Math preprocess → goldmark GFM → bluemonday; id `markdown-gfm-v1` | goldmark, bluemonday |
+| `MarkdownRenderer` | Math preprocess → goldmark GFM → bluemonday; id `markdown-gfm-v3` | goldmark, bluemonday |
 | Server | Wire service; expose `/api/html/` | prerender |
 | MarkdownViewer | Consume fragment + existing post-process | `/api/html` only for body |
 
@@ -81,7 +81,7 @@ MarkdownViewer:
 - `rel` uses catalog normalization (forward slashes). Path hash avoids deep mirrors and unsafe filename characters.
 - `.mino` remains ignored (existing ignore rules).
 
-**Meta fields:** `rel`, `renderer` (e.g. `markdown-gfm-v1`), `source_mtime_ns`, `source_size`, `source_sha256`, `built_at`.
+**Meta fields:** `rel`, `renderer` (e.g. `markdown-gfm-v3`), `source_mtime_ns`, `source_size`, `source_sha256`, `built_at`. Freshness uses **renderer id + source SHA-256** (not mtime/size alone), so same-size edits on coarse clocks still invalidate.
 
 | Event | Behavior |
 |-------|----------|
@@ -106,7 +106,7 @@ Warm-up failure for one file: log and continue; do not block server start. If ca
 
 **Markdown HTML contract:** Fenced code emits `<pre><code class="language-…">…</code></pre>` (mermaid → `language-mermaid`) so client post-process stays unchanged. Math preprocess moves to Go and must match current client behavior (no rewrite inside fences; `$` / `$$` and line-level `\[…\]` rules preserved).
 
-**Sanitize:** bluemonday policy aligned with current DOMPurify intent—forbid `script` / `iframe` / `object` / `embed` / `form`; allow common prose tags plus `class` and `id`.
+**Sanitize:** bluemonday policy aligned with prior DOMPurify intent—forbid `script` / `iframe` / `object` / `embed` / `form`; allow common prose tags plus `class`/`id`, GFM task-list checkbox inputs, `kbd`, and table-cell `text-align` styles only.
 
 **Frontend removals:** `marked`, `DOMPurify`, client `preprocessMath` usage in the viewer parse path. Error UX keeps `failPathChange` / `previewErrorMessage` patterns, sourced from `/api/html` failures.
 

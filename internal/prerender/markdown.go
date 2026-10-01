@@ -28,10 +28,13 @@ func NewMarkdownRenderer() *MarkdownRenderer {
 	// GFM task lists render as disabled checkbox inputs; no other input type.
 	p.AllowAttrs("type").Matching(regexp.MustCompile(`^checkbox$`)).OnElements("input")
 	p.AllowAttrs("checked", "disabled").OnElements("input")
+	// goldmark emits text-align via style= on table cells; keep alignment only.
+	p.AllowStyles("text-align").MatchingEnum("left", "right", "center", "justify").OnElements("th", "td")
+	p.AllowElements("kbd")
 	return &MarkdownRenderer{md: md, policy: p}
 }
 
-func (m *MarkdownRenderer) ID() string { return "markdown-gfm-v2" }
+func (m *MarkdownRenderer) ID() string { return "markdown-gfm-v3" }
 
 func (m *MarkdownRenderer) CanHandle(rel string) bool { return catalog.IsMarkdown(rel) }
 

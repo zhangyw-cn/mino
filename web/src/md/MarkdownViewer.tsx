@@ -140,7 +140,7 @@ export function MarkdownViewer({ initialPath }: { initialPath: string }) {
     });
   }, []);
 
-  const prepareHtml = useCallback((clean: string, gen: number) => {
+  const commitHtml = useCallback((clean: string, gen: number) => {
     if (gen !== requestGen.current) return false;
     closeMermaidFullscreen();
     paintGenRef.current = gen;
@@ -171,18 +171,8 @@ export function MarkdownViewer({ initialPath }: { initialPath: string }) {
 
       const scrollX = mode === "reload" ? window.scrollX : 0;
       const scrollY = mode === "reload" ? window.scrollY : 0;
-      try {
-        if (!prepareHtml(clean, gen)) return;
-        await waitForPaint(gen);
-      } catch {
-        if (gen !== requestGen.current) return;
-        if (mode === "reload") {
-          postPreview(previewErrorMessage(rel));
-          return;
-        }
-        failPathChange(rel, "Failed to render markdown.");
-        return;
-      }
+      if (!commitHtml(clean, gen)) return;
+      await waitForPaint(gen);
       if (gen !== requestGen.current) return;
       setError(null);
       setCurrentPath(rel);
@@ -191,7 +181,7 @@ export function MarkdownViewer({ initialPath }: { initialPath: string }) {
       else window.scrollTo(0, 0);
       postPreview(previewReadyMessage(rel));
     },
-    [failPathChange, prepareHtml, waitForPaint],
+    [failPathChange, commitHtml, waitForPaint],
   );
 
   useEffect(() => {

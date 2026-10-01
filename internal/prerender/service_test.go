@@ -102,9 +102,10 @@ func TestServiceWarmAndHTML(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc.HandleEvents(cat.ApplyFSChange(filepath.Join(root, "docs", "sample.md"), true))
-	if _, _, ok, _ := cache.Load("docs/sample.md"); ok {
-		t.Fatal("cache should be removed")
-	}
+	eventually(t, "cache removed", func() bool {
+		_, _, ok, _ := cache.Load("docs/sample.md")
+		return !ok
+	})
 	if _, err := svc.HTML("docs/sample.md"); !errors.Is(err, prerender.ErrNotFound) {
 		t.Fatalf("err = %v, want ErrNotFound", err)
 	}
@@ -143,7 +144,7 @@ func TestServiceHTMLRerendersOnRendererMismatch(t *testing.T) {
 		t.Fatalf("html = %q, want re-render", html)
 	}
 	_, meta, ok, _ := cache.Load("docs/sample.md")
-	if !ok || meta.Renderer != "markdown-gfm-v2" {
+	if !ok || meta.Renderer != "markdown-gfm-v3" {
 		t.Fatalf("meta = %+v ok=%v", meta, ok)
 	}
 }
@@ -153,7 +154,7 @@ func TestServiceHTMLServesFreshCache(t *testing.T) {
 	cache := prerender.NewCache(root)
 	src, _ := os.ReadFile(filepath.Join(root, "docs", "sample.md"))
 	info, _ := os.Stat(filepath.Join(root, "docs", "sample.md"))
-	if err := cache.Store("docs/sample.md", "markdown-gfm-v2", info, src, "<p>from-cache</p>"); err != nil {
+	if err := cache.Store("docs/sample.md", "markdown-gfm-v3", info, src, "<p>from-cache</p>"); err != nil {
 		t.Fatal(err)
 	}
 	html, err := svc.HTML("docs/sample.md")
@@ -275,20 +276,15 @@ func TestServiceRemovedDuringInFlightRebuildLeavesNoOrphan(t *testing.T) {
 		t.Fatal(err)
 	}
 	evs := cat.ApplyFSChange(abs, true)
-	done := make(chan struct{})
-	go func() { svc.HandleEvents(evs); close(done) }()
+	svc.HandleEvents(evs)
 	time.Sleep(50 * time.Millisecond) // removal must queue behind the in-flight rebuild
 	close(r.gate)
-	select {
-	case <-done:
-	case <-time.After(3 * time.Second):
-		t.Fatal("removed event did not complete")
-	}
+	eventually(t, "orphan cleared", func() bool {
+		_, _, ok, _ := cache.Load("docs/sample.md")
+		return !ok
+	})
 	svc.Close()
 
-	if _, _, ok, _ := cache.Load("docs/sample.md"); ok {
-		t.Fatal("orphan cache entry left after removal during in-flight rebuild")
-	}
 	if htmlPath, metaPath := cache.PathsFor("docs/sample.md"); fileExists(htmlPath) || fileExists(metaPath) {
 		t.Fatal("orphan cache files remain on disk")
 	}

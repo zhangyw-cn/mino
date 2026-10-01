@@ -254,17 +254,19 @@ func (s *Server) rawHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) htmlHandler(w http.ResponseWriter, r *http.Request) {
-	raw := strings.TrimPrefix(r.URL.Path, "/api/html/")
-	rel, err := catalog.NormalizeRel(raw)
-	if err != nil || rel == "" || s.pre == nil {
+	if s.pre == nil {
 		http.NotFound(w, r)
 		return
 	}
-	html, err := s.pre.HTML(rel)
+	raw := strings.TrimPrefix(r.URL.Path, "/api/html/")
+	html, err := s.pre.HTML(raw)
 	switch {
 	case err == nil:
 	case errors.Is(err, prerender.ErrNotFound):
 		http.NotFound(w, r)
+		return
+	case errors.Is(err, prerender.ErrRender):
+		http.Error(w, "render failed", http.StatusInternalServerError)
 		return
 	default:
 		http.Error(w, "render failed", http.StatusInternalServerError)

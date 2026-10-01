@@ -37,6 +37,8 @@ func NewCache(root string) *Cache {
 	}
 }
 
+func (c *Cache) Dir() string { return c.dir }
+
 func (c *Cache) PathsFor(rel string) (htmlPath, metaPath string) {
 	key := cacheKey(rel)
 	shard := key[:2]
@@ -56,11 +58,14 @@ func (c *Cache) Load(rel string) (html string, meta Meta, ok bool, err error) {
 	metaBytes, err := os.ReadFile(metaPath)
 	if err != nil {
 		if os.IsNotExist(err) {
+			_ = os.Remove(htmlPath) // drop orphan html without meta
 			return "", Meta{}, false, nil
 		}
 		return "", Meta{}, false, err
 	}
 	if err := json.Unmarshal(metaBytes, &meta); err != nil {
+		_ = os.Remove(htmlPath)
+		_ = os.Remove(metaPath)
 		return "", Meta{}, false, nil
 	}
 	return string(htmlBytes), meta, true, nil
@@ -101,13 +106,12 @@ func (c *Cache) Remove(rel string) error {
 	return errors.Join(errs...)
 }
 
-// Fresh reports whether meta matches the current renderer and source snapshot.
-func Fresh(meta Meta, rendererID string, info os.FileInfo, src []byte) bool {
+// Fresh reports whether meta matches the current renderer and source content.
+// Content is compared by SHA-256 only (not mtime/size), so coarse filesystem
+// clocks cannot serve stale HTML after same-size edits.
+func Fresh(meta Meta, rendererID string, src []byte) bool {
 	if meta.Renderer != rendererID {
 		return false
-	}
-	if meta.SourceMtimeNs == info.ModTime().UnixNano() && meta.SourceSize == info.Size() {
-		return true
 	}
 	sum := sha256.Sum256(src)
 	return meta.SourceSHA256 == hex.EncodeToString(sum[:])

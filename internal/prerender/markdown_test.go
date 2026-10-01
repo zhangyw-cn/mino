@@ -9,7 +9,7 @@ import (
 
 func TestMarkdownRendererGFMAndCode(t *testing.T) {
 	r := prerender.NewMarkdownRenderer()
-	if r.ID() != "markdown-gfm-v2" {
+	if r.ID() != "markdown-gfm-v3" {
 		t.Fatalf("id %q", r.ID())
 	}
 	if !r.CanHandle("docs/a.md") || r.CanHandle("a.html") {
@@ -24,6 +24,26 @@ func TestMarkdownRendererGFMAndCode(t *testing.T) {
 		if !strings.Contains(html, want) {
 			t.Fatalf("missing %q in %s", want, html)
 		}
+	}
+}
+
+func TestMarkdownRendererTableAlignAndKbd(t *testing.T) {
+	r := prerender.NewMarkdownRenderer()
+	html, err := r.Render([]byte("|left|right|center|\n|:--|--:|:-:|\n|a|b|c|\n\nPress <kbd>Ctrl</kbd>\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(html, `text-align:left`) && !strings.Contains(html, `text-align: left`) {
+		t.Fatalf("missing left align: %s", html)
+	}
+	if !strings.Contains(html, `text-align:right`) && !strings.Contains(html, `text-align: right`) {
+		t.Fatalf("missing right align: %s", html)
+	}
+	if !strings.Contains(html, `text-align:center`) && !strings.Contains(html, `text-align: center`) {
+		t.Fatalf("missing center align: %s", html)
+	}
+	if !strings.Contains(html, "<kbd>Ctrl</kbd>") {
+		t.Fatalf("kbd stripped: %s", html)
 	}
 }
 

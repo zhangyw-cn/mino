@@ -67,10 +67,11 @@ func main() {
 	srv := server.New(abs, cfg.Name, cfg.Host, cat, hub, pre)
 	watchEnabled := true
 	w, err := watcher.Start(abs, cat, func(evs []catalog.Event) {
-		pre.HandleEvents(evs)
+		// Publish SSE first so UI updates are not delayed by cache work.
 		for _, event := range evs {
 			hub.Publish(event)
 		}
+		pre.HandleEvents(evs)
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "mino: watcher disabled: %v\n", err)

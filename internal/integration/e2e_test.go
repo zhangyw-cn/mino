@@ -50,10 +50,10 @@ func startStack(t *testing.T) (root string, cat *catalog.Catalog, ts *httptest.S
 	hub := server.NewHub()
 	srv := server.New(root, "e2e", "", cat, hub, pre)
 	w, err := watcher.Start(root, cat, func(events []catalog.Event) {
-		pre.HandleEvents(events)
 		for _, event := range events {
 			hub.Publish(event)
 		}
+		pre.HandleEvents(events)
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -1,5 +1,4 @@
 import mermaid from "mermaid";
-import { escapeHtml } from "../lib/preprocess";
 import {
   closeMermaidFullscreen,
   createMermaidBlock,
@@ -29,7 +28,7 @@ export async function replaceMermaidBlocksIn(
   for (const block of blocks) {
     const pre = block.parentElement;
     if (!pre) continue;
-    const inst = createMermaidBlock(block.textContent || "", escapeHtml);
+    const inst = createMermaidBlock(block.textContent || "");
     pre.replaceWith(inst.root);
     instances.push(inst);
   }

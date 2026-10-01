@@ -622,7 +622,7 @@ export function openMermaidFullscreen(inst: MermaidBlockInstance) {
     fsState.onResize = onResize;
   }
 
-export function createMermaidBlock(sourceText: unknown, _escapeHtml?: unknown): MermaidBlockInstance {
+export function createMermaidBlock(sourceText: unknown): MermaidBlockInstance {
     const source = String(sourceText || "");
 
     const root = document.createElement("figure");

@@ -320,9 +320,16 @@ func TestApplyFSChangeRemovesCatalogedFileReplacedBySymlink(t *testing.T) {
 }
 
 func TestPathsSortedCopy(t *testing.T) {
-	_, c := setupWorkspace(t)
+	root, c := setupWorkspace(t)
+	md := filepath.Join(root, "notes", "readme.md")
+	if err := os.WriteFile(md, []byte("# hi\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Scan(); err != nil {
+		t.Fatal(err)
+	}
 	paths := c.Paths()
-	want := []string{"notes/a.html", "tools/timer.html"}
+	want := []string{"notes/a.html", "notes/readme.md", "tools/timer.html"}
 	if len(paths) != len(want) {
 		t.Fatalf("Paths() = %v, want %v", paths, want)
 	}

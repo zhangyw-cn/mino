@@ -81,7 +81,7 @@ With `cd web && npm run build` then `go run ./cmd/mino ./example --port 52341`:
 
 ## Markdown preview
 
-Markdown is shown through a sanitized viewer (not a raw executable document). The server pre-renders catalog `.md` files to sanitized HTML under `.mino/cache/html/` on workspace scan and when files change. The viewer fetches `/api/html/…` and then runs highlight, KaTeX, and Mermaid client-side. `/api/raw/` still exposes Markdown source (for tooling); the preview body does not use it.
+Markdown is shown through a sanitized viewer (not a raw executable document). The server pre-renders catalog `.md` files to sanitized HTML under `.mino/cache/html/` on workspace scan and when files change (renderer id `markdown-gfm-v3`). The viewer fetches `/api/html/…` and then runs highlight, KaTeX, and Mermaid client-side. `/api/raw/` still exposes Markdown source (for tooling); the preview body does not use it.
 
 - **Outline**: `h1`–`h3` on the right (wide viewports); click-to-scroll and scroll spy. Narrow viewports start collapsed.
 - **Mermaid** (` ```mermaid ` fences): per-diagram **Code** / **Preview** (default Preview). Code is read-only fence source. Inline Preview fits the diagram to the column (no zoom). **Fullscreen** opens an in-viewer overlay where wheel-zoom (cursor-centered) and drag-pan use a viewBox camera (up to 4×); Reset restores the contained view, Close leaves fullscreen. Escape also closes fullscreen.

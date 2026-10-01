@@ -4,7 +4,7 @@
 
 **Goal:** Pre-render catalog Markdown to sanitized HTML on scan/change into `.mino/cache/html/`, serve fragments via `GET /api/html/`, and make the Markdown viewer consume that HTML (no browser `marked` / `DOMPurify`).
 
-**Architecture:** Add `internal/prerender` with a pluggable `Renderer` interface, disk `Cache`, and `Service` (warm + watcher + sync-on-miss). First renderer is Markdown (`markdown-gfm-v1`: math preprocess → goldmark GFM → bluemonday). Wire from `cmd/mino` and `internal/server`; keep `/apps/*.md` viewer shell and client highlight/KaTeX/Mermaid.
+**Architecture:** Add `internal/prerender` with a pluggable `Renderer` interface, disk `Cache`, and `Service` (warm + watcher + sync-on-miss). First renderer is Markdown (`markdown-gfm-v3`: math preprocess → goldmark GFM → bluemonday). Wire from `cmd/mino` and `internal/server`; keep `/apps/*.md` viewer shell and client highlight/KaTeX/Mermaid.
 
 **Tech Stack:** Go 1.24.4; `github.com/yuin/goldmark` (+ GFM extension); `github.com/microcosm-cc/bluemonday`; existing React viewer / Vitest; disk under `<workspace>/.mino/cache/html/`.
 
@@ -163,7 +163,7 @@ git commit -m "feat(prerender): port markdown math preprocess to Go"
 - Produces:
   - `type Renderer interface { ID() string; CanHandle(rel string) bool; Render(src []byte) (string, error) }`
   - `type Registry struct` with `NewRegistry(rs ...Renderer)`, `For(rel string) Renderer`
-  - `func NewMarkdownRenderer() *MarkdownRenderer` with `ID() == "markdown-gfm-v1"`, `CanHandle` true iff `catalog.IsMarkdown(rel)`
+  - `func NewMarkdownRenderer() *MarkdownRenderer` with `ID() == "markdown-gfm-v3"`, `CanHandle` true iff `catalog.IsMarkdown(rel)`
   - `Render`: preprocess → goldmark GFM (`WithUnsafe`) → bluemonday → HTML fragment string
 
 - [ ] **Step 1: Add dependencies**
@@ -300,7 +300,7 @@ git commit -m "feat(prerender): add Markdown GFM renderer with sanitize"
   - `func (c *Cache) Load(rel string) (html string, meta Meta, ok bool, err error)`
   - `func (c *Cache) Store(rel string, rendererID string, srcInfo os.FileInfo, src []byte, html string) error` — writes `.html` then `.meta.json` (or write temp + rename)
   - `func (c *Cache) Remove(rel string) error` — delete both files; ignore not-exist
-  - `func Fresh(meta Meta, rendererID string, info os.FileInfo, src []byte) bool` — true when `meta.Renderer == rendererID` and (`mtime+size` match **or** `SourceSHA256` matches `sha256(src)`)
+  - `func Fresh(meta Meta, rendererID string, src []byte) bool` — true when `meta.Renderer == rendererID` and `SourceSHA256` matches `sha256(src)` (mtime/size are recorded for diagnostics only)
 
 Cache key: `sha256(normalizedRel)` hex; store as `<hex[:2]>/<hex>.html` and `.meta.json`.
 
