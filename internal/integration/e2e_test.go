@@ -16,6 +16,7 @@ import (
 
 	"github.com/zhangyw-cn/mino/internal/catalog"
 	"github.com/zhangyw-cn/mino/internal/ignore"
+	"github.com/zhangyw-cn/mino/internal/prerender"
 	"github.com/zhangyw-cn/mino/internal/server"
 	"github.com/zhangyw-cn/mino/internal/watcher"
 )
@@ -42,9 +43,14 @@ func startStack(t *testing.T) (root string, cat *catalog.Catalog, ts *httptest.S
 		t.Fatal(err)
 	}
 
+	pre := prerender.NewService(root, cat, prerender.NewRegistry(prerender.NewMarkdownRenderer()), 1)
+	pre.Warm()
+	t.Cleanup(pre.Close)
+
 	hub := server.NewHub()
-	srv := server.New(root, "e2e", "", cat, hub)
+	srv := server.New(root, "e2e", "", cat, hub, pre)
 	w, err := watcher.Start(root, cat, func(events []catalog.Event) {
+		pre.HandleEvents(events)
 		for _, event := range events {
 			hub.Publish(event)
 		}

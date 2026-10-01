@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"html/template"
 	"io"
 	"net"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/zhangyw-cn/mino/internal/asset"
 	"github.com/zhangyw-cn/mino/internal/catalog"
+	"github.com/zhangyw-cn/mino/internal/prerender"
 	"github.com/zhangyw-cn/mino/internal/ui"
 )
 
@@ -24,6 +26,7 @@ type Server struct {
 	cfgName  string
 	cat      *catalog.Catalog
 	hub      *Hub
+	pre      *prerender.Service
 	mdViewer *template.Template
 
 	mu           sync.RWMutex
@@ -31,7 +34,7 @@ type Server struct {
 	allowedHosts map[string]struct{}
 }
 
-func New(root string, cfgName string, host string, cat *catalog.Catalog, hub *Hub) *Server {
+func New(root string, cfgName string, host string, cat *catalog.Catalog, hub *Hub, pre *prerender.Service) *Server {
 	if hub == nil {
 		hub = NewHub()
 	}
@@ -40,6 +43,7 @@ func New(root string, cfgName string, host string, cat *catalog.Catalog, hub *Hu
 		cfgName:  cfgName,
 		cat:      cat,
 		hub:      hub,
+		pre:      pre,
 		mdViewer: template.Must(template.ParseFS(ui.FS, "viewer_template.html")),
 	}
 	s.SetConfiguredHost(host)
@@ -91,6 +95,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/events", s.hub)
 	mux.HandleFunc("GET /api/meta", s.metaHandler)
 	mux.HandleFunc("GET /api/raw/", s.rawHandler)
+	mux.HandleFunc("GET /api/html/", s.htmlHandler)
 	mux.HandleFunc("GET /apps/", s.appsHandler)
 	mux.HandleFunc("GET /assets/", s.distAssetHandler)
 	mux.HandleFunc("GET /{$}", s.indexHandler)
@@ -246,6 +251,29 @@ func (s *Server) rawHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	_, _ = io.Copy(w, file)
+}
+
+func (s *Server) htmlHandler(w http.ResponseWriter, r *http.Request) {
+	raw := strings.TrimPrefix(r.URL.Path, "/api/html/")
+	rel, err := catalog.NormalizeRel(raw)
+	if err != nil || rel == "" || s.pre == nil {
+		http.NotFound(w, r)
+		return
+	}
+	html, err := s.pre.HTML(rel)
+	switch {
+	case err == nil:
+	case errors.Is(err, prerender.ErrNotFound):
+		http.NotFound(w, r)
+		return
+	default:
+		http.Error(w, "render failed", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	_, _ = io.WriteString(w, html)
 }
 
 func (s *Server) distAssetHandler(w http.ResponseWriter, r *http.Request) {

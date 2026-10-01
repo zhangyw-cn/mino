@@ -15,6 +15,7 @@ import (
 	"github.com/zhangyw-cn/mino/internal/catalog"
 	"github.com/zhangyw-cn/mino/internal/config"
 	"github.com/zhangyw-cn/mino/internal/ignore"
+	"github.com/zhangyw-cn/mino/internal/prerender"
 	"github.com/zhangyw-cn/mino/internal/server"
 	"github.com/zhangyw-cn/mino/internal/watcher"
 )
@@ -59,10 +60,15 @@ func main() {
 		fail(err)
 	}
 
+	pre := prerender.NewService(abs, cat, prerender.NewRegistry(prerender.NewMarkdownRenderer()), 2)
+	pre.Warm()
+	defer pre.Close()
+
 	hub := server.NewHub()
-	srv := server.New(abs, cfg.Name, cfg.Host, cat, hub)
+	srv := server.New(abs, cfg.Name, cfg.Host, cat, hub, pre)
 	watchEnabled := true
 	w, err := watcher.Start(abs, cat, func(evs []catalog.Event) {
+		pre.HandleEvents(evs)
 		for _, event := range evs {
 			hub.Publish(event)
 		}

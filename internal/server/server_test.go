@@ -13,9 +13,18 @@ import (
 
 	"github.com/zhangyw-cn/mino/internal/catalog"
 	"github.com/zhangyw-cn/mino/internal/ignore"
+	"github.com/zhangyw-cn/mino/internal/prerender"
 	"github.com/zhangyw-cn/mino/internal/server"
 	"github.com/zhangyw-cn/mino/internal/ui"
 )
+
+func newTestPre(t *testing.T, root string, cat *catalog.Catalog) *prerender.Service {
+	t.Helper()
+	pre := prerender.NewService(root, cat, prerender.NewRegistry(prerender.NewMarkdownRenderer()), 1)
+	pre.Warm()
+	t.Cleanup(pre.Close)
+	return pre
+}
 
 func newTestServer(t *testing.T) (*server.Server, *httptest.Server, string) {
 	t.Helper()
@@ -39,7 +48,7 @@ func newTestServer(t *testing.T) (*server.Server, *httptest.Server, string) {
 		t.Fatal(err)
 	}
 
-	srv := server.New(root, "demo", "", cat, server.NewHub())
+	srv := server.New(root, "demo", "", cat, server.NewHub(), newTestPre(t, root, cat))
 	return srv, httptest.NewServer(srv.Handler()), root
 }
 
@@ -363,7 +372,7 @@ func TestMarkdownViewerDataPathEscapesQuotes(t *testing.T) {
 	if err := cat.Scan(); err != nil {
 		t.Fatal(err)
 	}
-	ts := httptest.NewServer(server.New(root, "demo", "", cat, server.NewHub()).Handler())
+	ts := httptest.NewServer(server.New(root, "demo", "", cat, server.NewHub(), newTestPre(t, root, cat)).Handler())
 	defer ts.Close()
 
 	res, err := http.Get(ts.URL + "/apps/notes/we%22ird.md")
@@ -430,7 +439,7 @@ func TestAppsServesFilenameWithBackslash(t *testing.T) {
 	if err := cat.Scan(); err != nil {
 		t.Fatal(err)
 	}
-	ts := httptest.NewServer(server.New(root, "demo", "", cat, server.NewHub()).Handler())
+	ts := httptest.NewServer(server.New(root, "demo", "", cat, server.NewHub(), newTestPre(t, root, cat)).Handler())
 	defer ts.Close()
 
 	res, err := http.Get(ts.URL + "/apps/we%5Cird.html")
@@ -488,7 +497,7 @@ func TestAllowsConfiguredHost(t *testing.T) {
 	if err := cat.Scan(); err != nil {
 		t.Fatal(err)
 	}
-	ts := httptest.NewServer(server.New(root, "demo", "192.168.1.10", cat, server.NewHub()).Handler())
+	ts := httptest.NewServer(server.New(root, "demo", "192.168.1.10", cat, server.NewHub(), newTestPre(t, root, cat)).Handler())
 	defer ts.Close()
 
 	req, err := http.NewRequest(http.MethodGet, ts.URL+"/api/tree", nil)
@@ -662,5 +671,49 @@ func TestLegacyStaticRoutesRemoved(t *testing.T) {
 		if res.StatusCode != http.StatusNotFound {
 			t.Fatalf("%s status %d, want 404", path, res.StatusCode)
 		}
+	}
+}
+
+func TestAPIHTML(t *testing.T) {
+	_, ts, _ := newTestServer(t)
+	defer ts.Close()
+
+	res, err := http.Get(ts.URL + "/api/html/notes/readme.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d", res.StatusCode)
+	}
+	if ct := res.Header.Get("Content-Type"); !strings.Contains(ct, "text/html") {
+		t.Fatalf("content-type = %q", ct)
+	}
+	if res.Header.Get("Cache-Control") != "no-store" || res.Header.Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatalf("headers = %v", res.Header)
+	}
+	if !strings.Contains(string(body), "<h1") && !strings.Contains(string(body), "Hello") {
+		t.Fatalf("body = %q", body)
+	}
+
+	for _, p := range []string{"/api/html/notes/a.html", "/api/html/../notes/readme.md", "/api/html/notes/missing.md"} {
+		res, err = http.Get(ts.URL + p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != http.StatusNotFound {
+			t.Fatalf("%s status = %d, want 404", p, res.StatusCode)
+		}
+	}
+
+	res, err = http.Get(ts.URL + "/api/raw/notes/readme.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("raw status = %d", res.StatusCode)
 	}
 }
