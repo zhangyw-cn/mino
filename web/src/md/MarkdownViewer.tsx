@@ -138,27 +138,45 @@ export function MarkdownViewer({ initialPath }: { initialPath: string }) {
     [startDeferredEnhance],
   );
 
-  const paintReloadNow = useCallback(async (rel: string, clean: string, gen: number) => {
+  const paintReload = useCallback(async (rel: string, clean: string, gen: number) => {
     const content = contentRef.current;
     if (!content || gen !== requestGen.current) return;
-    closeMermaidFullscreen();
-    content.innerHTML = clean;
-    markExternalLinks(content);
-    const prose = await import("./enhance-prose");
-    if (gen !== requestGen.current) return;
-    for (const block of prose.listCodeBlocks(content)) prose.highlightCodeBlock(block);
-    for (const el of prose.listMathElements(content)) prose.renderMathElement(el);
-    const mermaid = await import("./MermaidBlock");
-    if (gen !== requestGen.current) return;
-    await mermaid.replaceMermaidBlocksIn(content, gen, () => requestGen.current);
-    if (gen !== requestGen.current) return;
-    const headings = Array.from(content.querySelectorAll("h1, h2, h3")) as HTMLElement[];
-    setTocItems(ensureHeadingIds(headings));
-    setError(null);
-    setContentVersion(clean);
-    setCurrentPath(rel);
-    currentRel.current = rel;
-    postPreview(previewReadyMessage(rel));
+    const staging = document.createElement("div");
+    staging.setAttribute("data-md-staging", "");
+    staging.style.position = "absolute";
+    staging.style.left = "0";
+    staging.style.top = "0";
+    staging.style.visibility = "hidden";
+    staging.style.pointerEvents = "none";
+    staging.style.width = `${content.clientWidth}px`;
+    document.body.appendChild(staging);
+    staging.innerHTML = clean;
+    try {
+      if (gen !== requestGen.current) return;
+      markExternalLinks(staging);
+      const stagedHeadings = Array.from(staging.querySelectorAll("h1, h2, h3")) as HTMLElement[];
+      ensureHeadingIds(stagedHeadings);
+      const prose = await import("./enhance-prose");
+      if (gen !== requestGen.current) return;
+      for (const block of prose.listCodeBlocks(staging)) prose.highlightCodeBlock(block);
+      for (const el of prose.listMathElements(staging)) prose.renderMathElement(el);
+      const mermaid = await import("./MermaidBlock");
+      if (gen !== requestGen.current) return;
+      await mermaid.replaceMermaidBlocksIn(staging, gen, () => requestGen.current);
+      if (gen !== requestGen.current) return;
+      const live = contentRef.current;
+      if (!live) return;
+      live.replaceChildren(...Array.from(staging.childNodes));
+      const headings = Array.from(live.querySelectorAll("h1, h2, h3")) as HTMLElement[];
+      setTocItems(ensureHeadingIds(headings));
+      setError(null);
+      setContentVersion(clean);
+      setCurrentPath(rel);
+      currentRel.current = rel;
+      postPreview(previewReadyMessage(rel));
+    } finally {
+      staging.remove();
+    }
   }, []);
 
   const loadAndPaint = useCallback(
@@ -182,12 +200,12 @@ export function MarkdownViewer({ initialPath }: { initialPath: string }) {
       }
       if (gen !== requestGen.current) return;
       if (mode === "reload") {
-        await paintReloadNow(rel, clean, gen);
+        await paintReload(rel, clean, gen);
         return;
       }
       paintFast(rel, clean, gen);
     },
-    [failPathChange, paintFast, paintReloadNow, stopEnhance],
+    [failPathChange, paintFast, paintReload, stopEnhance],
   );
 
   useEffect(() => {

@@ -2,7 +2,9 @@ import { cleanup, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   previewNavigateMessage,
+  previewErrorMessage,
   previewReadyMessage,
+  previewReloadMessage,
 } from "../lib/preview-session";
 import { previewWidthMessage } from "../lib/preview-width";
 import { MarkdownViewer } from "./MarkdownViewer";
@@ -15,13 +17,25 @@ vi.mock("./mermaid-viewport", () => ({
   observeMermaidFences: (...args: unknown[]) => viewportApi.observeMermaidFences(...args),
 }));
 
+const mermaidHold = vi.hoisted(() => ({
+  hold: false,
+  finish: new Map<number, () => void>(),
+}));
+
 vi.mock("./MermaidBlock", () => ({
-  replaceMermaidBlocksIn: vi.fn(async () => {}),
+  replaceMermaidBlocksIn: vi.fn((_container: HTMLElement, gen: number) => {
+    if (!mermaidHold.hold) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      mermaidHold.finish.set(gen, resolve);
+    });
+  }),
   renderMermaidFence: vi.fn(async () => {}),
 }));
 
 beforeEach(() => {
   viewportApi.observeMermaidFences.mockClear();
+  mermaidHold.hold = false;
+  mermaidHold.finish.clear();
   vi.stubGlobal("scrollTo", vi.fn());
   vi.stubGlobal("matchMedia", (query: string) => ({
     matches: false,
@@ -256,5 +270,106 @@ describe("MarkdownViewer", () => {
       ]);
       expect(links.filter((a) => a.className.includes("active")).length).toBe(1);
     });
+  });
+
+  it("keeps the previous body until reload enhancement finishes", async () => {
+    const postMessage = vi.fn();
+    vi.stubGlobal("parent", { postMessage });
+    vi.stubGlobal("scrollTo", vi.fn());
+    let calls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        calls += 1;
+        const body = calls === 1 ? "<h1>Old Title</h1><p>OLD BODY</p>" : "<h1>New Title</h1><p>NEW BODY</p><pre><code class=\"language-mermaid\">g</code></pre>";
+        return new Response(body, { status: 200, headers: { "Content-Type": "text/html" } });
+      }),
+    );
+    const view = render(<MarkdownViewer initialPath="docs/a.md" />);
+    await waitFor(() => {
+      expect(view.container.querySelector("#content")?.textContent).toContain("OLD BODY");
+      expect(view.container.querySelector("#toc-nav")?.textContent).toContain("Old Title");
+    });
+    const scrolls = (window.scrollTo as ReturnType<typeof vi.fn>).mock.calls.length;
+    mermaidHold.hold = true;
+    dispatchParentMessage(previewReloadMessage("docs/a.md"));
+    await waitFor(() => expect(mermaidHold.finish.size).toBe(1));
+    expect(view.container.querySelector("#content")?.textContent).toContain("OLD BODY");
+    expect(view.container.querySelector("#content")?.textContent).not.toContain("NEW BODY");
+    expect(view.container.querySelector("#toc-nav")?.textContent).toContain("Old Title");
+    expect(view.container.querySelector("#toc-nav")?.textContent).not.toContain("New Title");
+    const readyCount = () =>
+      postMessage.mock.calls.filter((c) => (c[0] as { type?: string }).type === "preview-ready").length;
+    const readyBefore = readyCount();
+    const finish = mermaidHold.finish.values().next().value as () => void;
+    finish();
+    await waitFor(() => {
+      expect(view.container.querySelector("#content")?.textContent).toContain("NEW BODY");
+      expect(view.container.querySelector("#toc-nav")?.textContent).toContain("New Title");
+    });
+    expect(readyCount()).toBe(readyBefore + 1);
+    expect((window.scrollTo as ReturnType<typeof vi.fn>).mock.calls.length).toBe(scrolls);
+  });
+
+  it("posts preview-error and keeps the body when reload fetch fails", async () => {
+    const postMessage = vi.fn();
+    vi.stubGlobal("parent", { postMessage });
+    let calls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        calls += 1;
+        if (calls === 1) {
+          return new Response("<p>KEEP</p>", { status: 200, headers: { "Content-Type": "text/html" } });
+        }
+        return new Response("", { status: 500 });
+      }),
+    );
+    const view = render(<MarkdownViewer initialPath="docs/a.md" />);
+    await waitFor(() => {
+      expect(view.container.querySelector("#content")?.textContent).toContain("KEEP");
+    });
+    dispatchParentMessage(previewReloadMessage("docs/a.md"));
+    await waitFor(() => {
+      expect(postMessage).toHaveBeenCalledWith(
+        previewErrorMessage("docs/a.md"),
+        window.location.origin,
+      );
+    });
+    expect(view.container.querySelector("#content")?.textContent).toContain("KEEP");
+  });
+
+  it("drops a reload staging tree when a newer click wins", async () => {
+    const postMessage = vi.fn();
+    vi.stubGlobal("parent", { postMessage });
+    let calls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        calls += 1;
+        const url = String(input);
+        if (url.includes("b.md")) {
+          return new Response("<p>CLICK B</p>", { status: 200, headers: { "Content-Type": "text/html" } });
+        }
+        const body = calls === 1 ? "<p>OLD</p>" : "<p>RELOAD</p>";
+        return new Response(body, { status: 200, headers: { "Content-Type": "text/html" } });
+      }),
+    );
+    const view = render(<MarkdownViewer initialPath="docs/a.md" />);
+    await waitFor(() => {
+      expect(view.container.querySelector("#content")?.textContent).toContain("OLD");
+    });
+    mermaidHold.hold = true;
+    dispatchParentMessage(previewReloadMessage("docs/a.md"));
+    await waitFor(() => expect(mermaidHold.finish.size).toBe(1));
+    dispatchParentMessage(previewNavigateMessage("docs/b.md"));
+    await waitFor(() => {
+      expect(view.container.querySelector("#content")?.textContent).toContain("CLICK B");
+    });
+    const finish = mermaidHold.finish.values().next().value as () => void;
+    finish();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(view.container.querySelector("#content")?.textContent).toContain("CLICK B");
+    expect(view.container.querySelector("#content")?.textContent).not.toContain("RELOAD");
   });
 });
