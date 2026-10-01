@@ -32,6 +32,38 @@ type Service struct {
 	pending map[string]struct{}
 	closed  bool
 	wg      sync.WaitGroup
+
+	// relLocks serializes read→render→Store and Cache.Remove per rel.
+	locksMu  sync.Mutex
+	relLocks map[string]*relLock
+}
+
+type relLock struct {
+	mu   sync.Mutex
+	refs int
+}
+
+// lockRel acquires the per-rel mutex and returns its release func.
+func (s *Service) lockRel(rel string) func() {
+	s.locksMu.Lock()
+	l := s.relLocks[rel]
+	if l == nil {
+		l = &relLock{}
+		s.relLocks[rel] = l
+	}
+	l.refs++
+	s.locksMu.Unlock()
+
+	l.mu.Lock()
+	return func() {
+		l.mu.Unlock()
+		s.locksMu.Lock()
+		l.refs--
+		if l.refs == 0 {
+			delete(s.relLocks, rel)
+		}
+		s.locksMu.Unlock()
+	}
 }
 
 func NewService(workspaceRoot string, cat *catalog.Catalog, reg *Registry, workers int) *Service {
@@ -39,11 +71,12 @@ func NewService(workspaceRoot string, cat *catalog.Catalog, reg *Registry, worke
 		workers = 2
 	}
 	s := &Service{
-		root:    workspaceRoot,
-		cat:     cat,
-		reg:     reg,
-		cache:   NewCache(workspaceRoot),
-		pending: make(map[string]struct{}),
+		root:     workspaceRoot,
+		cat:      cat,
+		reg:      reg,
+		cache:    NewCache(workspaceRoot),
+		pending:  make(map[string]struct{}),
+		relLocks: make(map[string]*relLock),
 	}
 	s.cond = sync.NewCond(&s.mu)
 	for i := 0; i < workers; i++ {
@@ -71,14 +104,21 @@ func (s *Service) HandleEvents(evs []catalog.Event) {
 	for _, ev := range evs {
 		switch ev.Kind {
 		case catalog.EventRemoved:
-			if err := s.cache.Remove(ev.Path); err != nil {
-				log.Printf("prerender: remove cache %s: %v", ev.Path, err)
-			}
+			s.removeCache(ev.Path)
 		case catalog.EventAdded, catalog.EventChanged:
 			if s.reg.For(ev.Path) != nil {
 				s.enqueue(ev.Path)
 			}
 		}
+	}
+}
+
+// removeCache drops the cache entry for rel, serialized with in-flight renders.
+func (s *Service) removeCache(rel string) {
+	unlock := s.lockRel(rel)
+	defer unlock()
+	if err := s.cache.Remove(rel); err != nil {
+		log.Printf("prerender: remove cache %s: %v", rel, err)
 	}
 }
 
@@ -94,6 +134,12 @@ func (s *Service) HTML(rel string) (string, error) {
 	ren := s.reg.For(rel)
 	if ren == nil {
 		return "", fmt.Errorf("%w: no renderer for %s", ErrNotFound, rel)
+	}
+
+	unlock := s.lockRel(rel)
+	defer unlock()
+	if !s.cat.Has(rel) { // removed while waiting for the lock
+		return "", fmt.Errorf("%w: %s", ErrNotFound, rel)
 	}
 
 	src, info, err := s.readSource(rel)
@@ -119,6 +165,13 @@ func (s *Service) HTML(rel string) (string, error) {
 	}
 	if err := s.cache.Store(rel, ren.ID(), info, src, html); err != nil {
 		log.Printf("prerender: store cache %s: %v", rel, err)
+	}
+	// A removal may have landed while rendering; never leave an orphan entry.
+	if !s.cat.Has(rel) {
+		if err := s.cache.Remove(rel); err != nil {
+			log.Printf("prerender: remove orphan cache %s: %v", rel, err)
+		}
+		return "", fmt.Errorf("%w: %s", ErrNotFound, rel)
 	}
 	return html, nil
 }

@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -160,11 +162,163 @@ func TestServiceHTMLServesFreshCache(t *testing.T) {
 	}
 }
 
+// stubRenderer is a controllable Renderer for .md files.
+type stubRenderer struct {
+	fail    atomic.Bool
+	calls   atomic.Int32
+	started chan struct{} // if non-nil, receives once per Render entry
+	gate    chan struct{} // if non-nil, Render blocks until closed
+	mu      sync.Mutex
+	srcs    []string
+}
+
+func (r *stubRenderer) ID() string                { return "stub-v1" }
+func (r *stubRenderer) CanHandle(rel string) bool { return strings.HasSuffix(rel, ".md") }
+func (r *stubRenderer) Render(src []byte) (string, error) {
+	r.calls.Add(1)
+	r.mu.Lock()
+	r.srcs = append(r.srcs, string(src))
+	r.mu.Unlock()
+	if r.started != nil {
+		r.started <- struct{}{}
+	}
+	if r.gate != nil {
+		<-r.gate
+	}
+	if r.fail.Load() {
+		return "", errors.New("boom")
+	}
+	return "<p>" + string(src) + "</p>", nil
+}
+
+func newStubService(t *testing.T, r prerender.Renderer) (string, *catalog.Catalog, *prerender.Service) {
+	t.Helper()
+	root := t.TempDir()
+	writeFile(t, root, "docs/sample.md", "v1")
+	writeFile(t, root, "docs/page.html", "<html>raw</html>")
+	m, err := ignore.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cat := catalog.New(root, m)
+	if err := cat.Scan(); err != nil {
+		t.Fatal(err)
+	}
+	svc := prerender.NewService(root, cat, prerender.NewRegistry(r), 0)
+	t.Cleanup(svc.Close)
+	return root, cat, svc
+}
+
+func TestServiceAsyncRebuildFailureKeepsPreviousCache(t *testing.T) {
+	r := &stubRenderer{}
+	root, cat, svc := newStubService(t, r)
+	svc.Warm()
+	cache := prerender.NewCache(root)
+	html, meta, ok, err := cache.Load("docs/sample.md")
+	if err != nil || !ok || html != "<p>v1</p>" {
+		t.Fatalf("after Warm html=%q ok=%v err=%v", html, ok, err)
+	}
+
+	r.fail.Store(true)
+	before := r.calls.Load()
+	writeFile(t, root, "docs/sample.md", "version-two")
+	svc.HandleEvents(cat.ApplyFSChange(filepath.Join(root, "docs", "sample.md"), false))
+	eventually(t, "failing rebuild attempt", func() bool { return r.calls.Load() > before })
+	svc.Close() // waits for the in-flight rebuild to finish
+
+	html2, meta2, ok, err := cache.Load("docs/sample.md")
+	if err != nil || !ok {
+		t.Fatalf("cache lost after failed rebuild ok=%v err=%v", ok, err)
+	}
+	if html2 != "<p>v1</p>" || meta2.SourceSHA256 != meta.SourceSHA256 || meta2.SourceSize != meta.SourceSize {
+		t.Fatalf("cache changed after failed rebuild: html=%q meta=%+v (was %+v)", html2, meta2, meta)
+	}
+}
+
 func TestServiceHandleEventsIgnoresHTML(t *testing.T) {
-	root, _, svc := newTestService(t)
-	svc.HandleEvents([]catalog.Event{{Kind: catalog.EventChanged, Path: "docs/page.html"}})
+	r := &stubRenderer{}
+	root, _, svc := newStubService(t, r)
+	svc.HandleEvents([]catalog.Event{
+		{Kind: catalog.EventChanged, Path: "docs/page.html"},
+		{Kind: catalog.EventAdded, Path: "docs/page.html"},
+		{Kind: catalog.EventChanged, Path: "docs/sample.md"}, // sentinel, processed after
+	})
+	eventually(t, "sentinel render", func() bool { return r.calls.Load() >= 1 })
 	svc.Close()
+
+	r.mu.Lock()
+	srcs := append([]string(nil), r.srcs...)
+	r.mu.Unlock()
+	if len(srcs) != 1 || srcs[0] != "v1" {
+		t.Fatalf("renderer saw %q, want only the .md sentinel", srcs)
+	}
 	if _, _, ok, _ := prerender.NewCache(root).Load("docs/page.html"); ok {
 		t.Fatal("HTML-only event must not create cache")
 	}
+}
+
+func TestServiceRemovedDuringInFlightRebuildLeavesNoOrphan(t *testing.T) {
+	r := &stubRenderer{started: make(chan struct{}, 4), gate: make(chan struct{})}
+	root, cat, svc := newStubService(t, r)
+	cache := prerender.NewCache(root)
+	abs := filepath.Join(root, "docs", "sample.md")
+
+	svc.HandleEvents([]catalog.Event{{Kind: catalog.EventChanged, Path: "docs/sample.md"}})
+	select {
+	case <-r.started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("rebuild did not start")
+	}
+
+	// File disappears while the worker is mid-render.
+	if err := os.Remove(abs); err != nil {
+		t.Fatal(err)
+	}
+	evs := cat.ApplyFSChange(abs, true)
+	done := make(chan struct{})
+	go func() { svc.HandleEvents(evs); close(done) }()
+	time.Sleep(50 * time.Millisecond) // removal must queue behind the in-flight rebuild
+	close(r.gate)
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("removed event did not complete")
+	}
+	svc.Close()
+
+	if _, _, ok, _ := cache.Load("docs/sample.md"); ok {
+		t.Fatal("orphan cache entry left after removal during in-flight rebuild")
+	}
+	if htmlPath, metaPath := cache.PathsFor("docs/sample.md"); fileExists(htmlPath) || fileExists(metaPath) {
+		t.Fatal("orphan cache files remain on disk")
+	}
+	if _, err := svc.HTML("docs/sample.md"); !errors.Is(err, prerender.ErrNotFound) {
+		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestServiceCatalogRemovedBeforeStoreDropsEntry(t *testing.T) {
+	// Removal observed by the catalog but the removed event not yet delivered:
+	// the render path itself must clean up after Store.
+	r := &stubRenderer{started: make(chan struct{}, 4), gate: make(chan struct{})}
+	root, cat, svc := newStubService(t, r)
+	cache := prerender.NewCache(root)
+	abs := filepath.Join(root, "docs", "sample.md")
+
+	errc := make(chan error, 1)
+	go func() { _, err := svc.HTML("docs/sample.md"); errc <- err }()
+	<-r.started
+	cat.ApplyFSChange(abs, true) // event intentionally not delivered
+	close(r.gate)
+	if err := <-errc; !errors.Is(err, prerender.ErrNotFound) {
+		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+	if _, _, ok, _ := cache.Load("docs/sample.md"); ok {
+		t.Fatal("orphan cache entry left after Has re-check")
+	}
+}
+
+func fileExists(p string) bool {
+	_, err := os.Stat(p)
+	return err == nil
 }
