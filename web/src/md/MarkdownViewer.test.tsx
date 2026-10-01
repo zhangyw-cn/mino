@@ -7,19 +7,21 @@ import {
 import { previewWidthMessage } from "../lib/preview-width";
 import { MarkdownViewer } from "./MarkdownViewer";
 
-const mermaidFinishByGen = new Map<number, () => void>();
-let holdMermaidPaint = false;
+const viewportApi = vi.hoisted(() => ({
+  observeMermaidFences: vi.fn(() => () => {}),
+}));
+
+vi.mock("./mermaid-viewport", () => ({
+  observeMermaidFences: (...args: unknown[]) => viewportApi.observeMermaidFences(...args),
+}));
 
 vi.mock("./MermaidBlock", () => ({
-  replaceMermaidBlocksIn: vi.fn((_container: HTMLElement, gen: number) => {
-    if (!holdMermaidPaint) return Promise.resolve();
-    return new Promise<void>((resolve) => {
-      mermaidFinishByGen.set(gen, resolve);
-    });
-  }),
+  replaceMermaidBlocksIn: vi.fn(async () => {}),
+  renderMermaidFence: vi.fn(async () => {}),
 }));
 
 beforeEach(() => {
+  viewportApi.observeMermaidFences.mockClear();
   vi.stubGlobal("scrollTo", vi.fn());
   vi.stubGlobal("matchMedia", (query: string) => ({
     matches: false,
@@ -33,8 +35,6 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  holdMermaidPaint = false;
-  mermaidFinishByGen.clear();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -100,56 +100,78 @@ describe("MarkdownViewer", () => {
     expect(readyPaths).not.toContain("docs/slow.md");
   });
 
-  it("ignores stale mermaid paint completion for a newer navigate", async () => {
-    holdMermaidPaint = true;
+  it("posts preview-ready before highlight or the mermaid observer", async () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+      frames.push(cb);
+      return frames.length;
+    });
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
     const postMessage = vi.fn();
     vi.stubGlobal("parent", { postMessage });
+    const html = [
+      "<h1>Title</h1>",
+      '<pre><code class="language-js">one</code></pre>',
+      '<pre><code class="language-js">two</code></pre>',
+      '<a href="https://example.com/docs">Docs</a>',
+    ].join("");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(html, { status: 200, headers: { "Content-Type": "text/html" } }),
+      ),
+    );
 
-    const fetchMock = vi.fn((input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url.includes("slow.md")) {
-        return Promise.resolve(
-          new Response("```mermaid\ngraph TD\n  Slow-->A\n```", {
-            status: 200,
-            headers: { "Content-Type": "text/plain" },
-          }),
-        );
-      }
-      if (url.includes("fast.md")) {
-        return Promise.resolve(
-          new Response("# Fast\n\n```mermaid\ngraph TD\n  Fast-->B\n```", {
-            status: 200,
-            headers: { "Content-Type": "text/plain" },
-          }),
-        );
-      }
-      return Promise.resolve(new Response("", { status: 404 }));
-    });
-    vi.stubGlobal("fetch", fetchMock);
-
-    render(<MarkdownViewer initialPath="docs/slow.md" />);
-
-    await waitFor(() => expect(mermaidFinishByGen.has(1)).toBe(true));
-
-    dispatchParentMessage(previewNavigateMessage("docs/fast.md"));
-    await waitFor(() => expect(mermaidFinishByGen.has(2)).toBe(true));
-
-    mermaidFinishByGen.get(1)!();
-
-    await new Promise((r) => setTimeout(r, 20));
-    const readyBeforeCurrent = postMessage.mock.calls
-      .filter((c) => (c[0] as { type?: string }).type === "preview-ready")
-      .map((c) => (c[0] as { path: string }).path);
-    expect(readyBeforeCurrent).not.toContain("docs/fast.md");
-
-    mermaidFinishByGen.get(2)!();
-
+    const view = render(<MarkdownViewer initialPath="docs/a.md" />);
     await waitFor(() => {
       expect(postMessage).toHaveBeenCalledWith(
-        previewReadyMessage("docs/fast.md"),
+        previewReadyMessage("docs/a.md"),
         window.location.origin,
       );
     });
+
+    const content = view.container.querySelector("#content");
+    expect(content?.querySelector("h1")?.textContent).toBe("Title");
+    expect(content?.querySelector("h1")?.id).toBeTruthy();
+    expect(content?.querySelectorAll("code.hljs").length).toBe(0);
+    expect(viewportApi.observeMermaidFences).not.toHaveBeenCalled();
+    const link = content?.querySelector("a");
+    expect(link?.getAttribute("target")).toBe("_blank");
+    expect(link?.getAttribute("rel")).toBe("noopener noreferrer");
+    expect(window.scrollTo).toHaveBeenCalledWith(0, 0);
+
+    const first = frames.splice(0, frames.length);
+    for (const cb of first) cb(0);
+    await waitFor(() => expect(viewportApi.observeMermaidFences).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(frames.length).toBeGreaterThan(0));
+
+    const second = frames.splice(0, frames.length);
+    for (const cb of second) cb(0);
+    await waitFor(() => {
+      expect(content?.querySelectorAll("code.hljs").length).toBe(1);
+    });
+  });
+
+  it("posts preview-ready for an empty body and does not start enhancement", async () => {
+    const raf = vi.fn();
+    vi.stubGlobal("requestAnimationFrame", raf);
+    const postMessage = vi.fn();
+    vi.stubGlobal("parent", { postMessage });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(new Response("  ", { status: 200 })),
+    );
+    render(<MarkdownViewer initialPath="docs/empty.md" />);
+    await waitFor(() => {
+      expect(postMessage).toHaveBeenCalledWith(
+        previewReadyMessage("docs/empty.md"),
+        window.location.origin,
+      );
+    });
+    expect(raf).not.toHaveBeenCalled();
+    expect(viewportApi.observeMermaidFences).not.toHaveBeenCalled();
+    const { replaceMermaidBlocksIn } = await import("./MermaidBlock");
+    expect(replaceMermaidBlocksIn).not.toHaveBeenCalled();
   });
 
   it("fetches pre-rendered HTML from /api/html and renders it into #content", async () => {
@@ -182,6 +204,8 @@ describe("MarkdownViewer", () => {
   });
 
   it("shows an error when /api/html fails", async () => {
+    const postMessage = vi.fn();
+    vi.stubGlobal("parent", { postMessage });
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue(new Response("", { status: 500 })),
@@ -192,6 +216,11 @@ describe("MarkdownViewer", () => {
         "Failed to load markdown.",
       );
     });
+    expect(postMessage).toHaveBeenCalledWith(
+      previewReadyMessage("docs/bad.md"),
+      window.location.origin,
+    );
+    expect(viewportApi.observeMermaidFences).not.toHaveBeenCalled();
   });
 
   it("assigns heading ids and wires TOC nav links after paint", async () => {

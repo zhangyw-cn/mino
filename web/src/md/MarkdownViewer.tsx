@@ -1,6 +1,4 @@
-import hljs from "highlight.js";
-import katex from "katex";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { closeMermaidFullscreen } from "../lib/mermaid-block";
 import {
   kindId,
@@ -14,7 +12,7 @@ import {
   readPreviewWidth,
 } from "../lib/preview-width";
 import { ensureHeadingIds, type TocItem } from "../lib/toc";
-import { replaceMermaidBlocksIn } from "./MermaidBlock";
+import { observeMermaidFences } from "./mermaid-viewport";
 import { Toc } from "./Toc";
 
 export function encodePath(p: string): string {
@@ -35,34 +33,12 @@ function postPreview(
   }
 }
 
-function enhanceLinksAndCode(content: HTMLElement) {
-  content.querySelectorAll("a[href]").forEach((a) => {
+function markExternalLinks(root: ParentNode) {
+  root.querySelectorAll("a[href]").forEach((a) => {
     const href = a.getAttribute("href") || "";
     if (/^https?:\/\//i.test(href)) {
       a.setAttribute("target", "_blank");
       a.setAttribute("rel", "noopener noreferrer");
-    }
-  });
-
-  content.querySelectorAll("pre code").forEach((block) => {
-    if (block.classList.contains("language-mermaid")) return;
-    try {
-      hljs.highlightElement(block as HTMLElement);
-    } catch {
-      block.classList.add("render-error");
-      block.textContent = "Highlight failed";
-    }
-  });
-
-  content.querySelectorAll(".math-inline, .math-display").forEach((el) => {
-    try {
-      katex.render(el.textContent || "", el as HTMLElement, {
-        throwOnError: false,
-        displayMode: el.classList.contains("math-display"),
-      });
-    } catch {
-      el.classList.add("render-error");
-      el.textContent = "Math render failed";
     }
   });
 }
@@ -71,57 +47,24 @@ type LoadMode = "initial" | "navigate" | "reload";
 
 export function MarkdownViewer({ initialPath }: { initialPath: string }) {
   const [currentPath, setCurrentPath] = useState(initialPath);
-  const [html, setHtml] = useState("");
+  const [contentVersion, setContentVersion] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [tocItems, setTocItems] = useState<TocItem[]>([]);
   const contentRef = useRef<HTMLElement>(null);
   const requestGen = useRef(0);
   const currentRel = useRef(initialPath);
-  const paintGenRef = useRef(0);
-  const paintDoneRef = useRef<(() => void) | null>(null);
+  const stopEnhanceRef = useRef<(() => void) | null>(null);
 
-  const syncTocFromContent = useCallback(() => {
-    const content = contentRef.current;
-    if (!content) {
-      setTocItems([]);
-      return;
-    }
-    const headings = Array.from(content.querySelectorAll("h1, h2, h3")) as HTMLElement[];
-    setTocItems(ensureHeadingIds(headings));
+  const stopEnhance = useCallback(() => {
+    stopEnhanceRef.current?.();
+    stopEnhanceRef.current = null;
   }, []);
-
-  useLayoutEffect(() => {
-    const gen = paintGenRef.current;
-    const content = contentRef.current;
-    const finish = () => {
-      if (gen !== requestGen.current) return;
-      const done = paintDoneRef.current;
-      paintDoneRef.current = null;
-      done?.();
-    };
-
-    if (!content || !html) {
-      setTocItems([]);
-      finish();
-      return;
-    }
-
-    let cancelled = false;
-    void (async () => {
-      enhanceLinksAndCode(content);
-      await replaceMermaidBlocksIn(content, gen, () => requestGen.current);
-      if (!cancelled && gen === requestGen.current) syncTocFromContent();
-      finish();
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [html, syncTocFromContent]);
 
   const failPathChange = useCallback((rel: string, msg: string) => {
     closeMermaidFullscreen();
-    setHtml("");
+    const content = contentRef.current;
+    if (content) content.innerHTML = "";
+    setContentVersion("");
     setError(msg);
     setCurrentPath(rel);
     currentRel.current = rel;
@@ -130,28 +73,98 @@ export function MarkdownViewer({ initialPath }: { initialPath: string }) {
     postPreview(previewReadyMessage(rel));
   }, []);
 
-  const waitForPaint = useCallback((gen: number) => {
-    return new Promise<void>((resolve) => {
-      if (gen !== requestGen.current) {
-        resolve();
+  const startDeferredEnhance = useCallback((content: HTMLElement, gen: number) => {
+    let cancelled = false;
+    let raf = 0;
+    let disconnect = () => {};
+    const alive = () => !cancelled && gen === requestGen.current;
+    const cancel = () => {
+      cancelled = true;
+      if (raf) cancelAnimationFrame(raf);
+      disconnect();
+    };
+    raf = requestAnimationFrame(() => {
+      if (!alive()) return;
+      disconnect = observeMermaidFences({
+        container: content,
+        gen,
+        currentGen: () => requestGen.current,
+        loadRenderer: async () => {
+          const mod = await import("./MermaidBlock");
+          return {
+            renderFence: (code, fenceGen, currentGen) =>
+              mod.renderMermaidFence(code, fenceGen, currentGen),
+          };
+        },
+      });
+      if (!alive()) {
+        disconnect();
         return;
       }
-      paintDoneRef.current = resolve;
+      void (async () => {
+        const prose = await import("./enhance-prose");
+        if (!alive()) return;
+        const queues = prose.takeProseQueues(content);
+        const step = () => {
+          if (!alive()) return;
+          if (!prose.drainProseFrame(queues)) return;
+          raf = requestAnimationFrame(step);
+        };
+        raf = requestAnimationFrame(step);
+      })();
     });
+    return cancel;
   }, []);
 
-  const commitHtml = useCallback((clean: string, gen: number) => {
-    if (gen !== requestGen.current) return false;
+  const paintFast = useCallback(
+    (rel: string, clean: string, gen: number) => {
+      const content = contentRef.current;
+      if (!content || gen !== requestGen.current) return;
+      closeMermaidFullscreen();
+      content.replaceChildren();
+      content.innerHTML = clean;
+      markExternalLinks(content);
+      const headings = Array.from(content.querySelectorAll("h1, h2, h3")) as HTMLElement[];
+      setTocItems(ensureHeadingIds(headings));
+      setError(null);
+      setContentVersion(clean);
+      setCurrentPath(rel);
+      currentRel.current = rel;
+      window.scrollTo(0, 0);
+      postPreview(previewReadyMessage(rel));
+      if (!clean.trim()) return;
+      stopEnhanceRef.current = startDeferredEnhance(content, gen);
+    },
+    [startDeferredEnhance],
+  );
+
+  const paintReloadNow = useCallback(async (rel: string, clean: string, gen: number) => {
+    const content = contentRef.current;
+    if (!content || gen !== requestGen.current) return;
     closeMermaidFullscreen();
-    paintGenRef.current = gen;
+    content.innerHTML = clean;
+    markExternalLinks(content);
+    const prose = await import("./enhance-prose");
+    if (gen !== requestGen.current) return;
+    for (const block of prose.listCodeBlocks(content)) prose.highlightCodeBlock(block);
+    for (const el of prose.listMathElements(content)) prose.renderMathElement(el);
+    const mermaid = await import("./MermaidBlock");
+    if (gen !== requestGen.current) return;
+    await mermaid.replaceMermaidBlocksIn(content, gen, () => requestGen.current);
+    if (gen !== requestGen.current) return;
+    const headings = Array.from(content.querySelectorAll("h1, h2, h3")) as HTMLElement[];
+    setTocItems(ensureHeadingIds(headings));
     setError(null);
-    setHtml(clean);
-    return true;
+    setContentVersion(clean);
+    setCurrentPath(rel);
+    currentRel.current = rel;
+    postPreview(previewReadyMessage(rel));
   }, []);
 
   const loadAndPaint = useCallback(
     async (rel: string, mode: LoadMode) => {
       const gen = ++requestGen.current;
+      stopEnhance();
       closeMermaidFullscreen();
       let clean: string;
       try {
@@ -168,25 +181,20 @@ export function MarkdownViewer({ initialPath }: { initialPath: string }) {
         return;
       }
       if (gen !== requestGen.current) return;
-
-      const scrollX = mode === "reload" ? window.scrollX : 0;
-      const scrollY = mode === "reload" ? window.scrollY : 0;
-      if (!commitHtml(clean, gen)) return;
-      await waitForPaint(gen);
-      if (gen !== requestGen.current) return;
-      setError(null);
-      setCurrentPath(rel);
-      currentRel.current = rel;
-      if (mode === "reload") window.scrollTo(scrollX, scrollY);
-      else window.scrollTo(0, 0);
-      postPreview(previewReadyMessage(rel));
+      if (mode === "reload") {
+        await paintReloadNow(rel, clean, gen);
+        return;
+      }
+      paintFast(rel, clean, gen);
     },
-    [failPathChange, commitHtml, waitForPaint],
+    [failPathChange, paintFast, paintReloadNow, stopEnhance],
   );
 
   useEffect(() => {
     applyPreviewWidth(document.documentElement, readPreviewWidth(localStorage));
   }, []);
+
+  useEffect(() => stopEnhance, [stopEnhance]);
 
   useEffect(() => {
     void loadAndPaint(initialPath, "initial");
@@ -232,9 +240,8 @@ export function MarkdownViewer({ initialPath }: { initialPath: string }) {
           ref={contentRef}
           className="markdown-body flex-1 min-w-0"
           data-path={currentPath}
-          dangerouslySetInnerHTML={{ __html: html }}
         />
-        <Toc items={tocItems} contentVersion={html} />
+        <Toc items={tocItems} contentVersion={contentVersion} />
       </div>
       {error ? (
         <p id="error" className="error mx-4">
