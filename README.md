@@ -62,7 +62,7 @@ ignore = ["archive/**"]
 - **Explorer** lists catalogued HTML and Markdown files. Collapse it from the activity bar.
 - **Command Center** (top bar) shows the workspace name. Click it, or press **Ctrl/Cmd+E** or **Ctrl/Cmd+P** (also works while the preview iframe is focused), to open **Quick Open**.
 - **Quick Open** fuzzy-filters by filename. An empty query lists session recents (up to 10). Enter or click opens the file, expands its tree ancestors, and closes the overlay. Escape dismisses it.
-- **Preview** loads the selected file in an iframe. Clicking the already-open file does not reload it. Markdown-to-Markdown opens reuse the viewer document (old body stays until the new render is ready). Breadcrumbs show the relative path.
+- **Preview** loads the selected file in an iframe. Clicking the already-open file does not reload it. Markdown-to-Markdown clicks reuse the viewer document and show the new HTML immediately; highlight, formulas, and Mermaid finish after that. Breadcrumbs show the relative path.
 - **Live reload** watches the workspace. Added / removed / changed files update the tree; a change to the open Markdown file refetches in the existing viewer; a change to the open HTML file reloads the iframe; a removal clears the preview. If the watcher cannot start, a banner asks you to refresh manually.
 - **Same-tab refresh** reopens the file you were previewing. That path is stored in this tab’s `sessionStorage` under `mino-open-path`. A new tab on `/` starts with no file selected.
 
@@ -81,7 +81,7 @@ With `cd web && npm run build` then `go run ./cmd/mino ./example --port 52341`:
 
 ## Markdown preview
 
-Markdown is shown through a sanitized viewer (not a raw executable document). The server pre-renders catalog `.md` files to sanitized HTML under `.mino/cache/html/` on workspace scan and when files change (renderer id `markdown-gfm-v3`). The viewer fetches `/api/html/…` and then runs highlight, KaTeX, and Mermaid client-side. `/api/raw/` still exposes Markdown source (for tooling); the preview body does not use it.
+Markdown is shown through a sanitized viewer (not a raw executable document). The server pre-renders catalog `.md` files to sanitized HTML under `.mino/cache/html/` on workspace scan and when files change (renderer id `markdown-gfm-v3`). The viewer fetches `/api/html/…`, shows that HTML, then runs highlight, KaTeX, and Mermaid client-side. Mermaid on a click renders when the diagram nears the viewport. `/api/raw/` still exposes Markdown source (for tooling); the preview body does not use it.
 
 - **Outline**: `h1`–`h3` on the right (wide viewports); click-to-scroll and scroll spy. Narrow viewports start collapsed.
 - **Mermaid** (` ```mermaid ` fences): per-diagram **Code** / **Preview** (default Preview). Code is read-only fence source. Inline Preview fits the diagram to the column (no zoom). **Fullscreen** opens an in-viewer overlay where wheel-zoom (cursor-centered) and drag-pan use a viewBox camera (up to 4×); Reset restores the contained view, Close leaves fullscreen. Escape also closes fullscreen.
