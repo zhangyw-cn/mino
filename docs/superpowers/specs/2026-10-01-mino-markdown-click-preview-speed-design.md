@@ -1,7 +1,7 @@
 # Mino Markdown Click Preview Speed Design
 
 **Date:** 2026-10-01  
-**Status:** Pending spec review  
+**Status:** Approved for planning  
 **Scope:** Make Explorer and Quick Open clicks that open a Markdown file show a readable body first, then finish highlight, math, and Mermaid faster  
 **Approach:** Commit `/api/html/` HTML and send `preview-ready` before client enhancement. Defer highlight.js and KaTeX to per-frame work, and render Mermaid only near the viewport. Live reload still swaps in a fully enhanced body.
 
