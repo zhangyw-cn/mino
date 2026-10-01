@@ -339,6 +339,44 @@ describe("MarkdownViewer", () => {
     expect(view.container.querySelector("#content")?.textContent).toContain("KEEP");
   });
 
+  it("keeps enhancement running when reload fetch fails", async () => {
+    const disconnect = vi.fn();
+    viewportApi.observeMermaidFences.mockReturnValue(disconnect);
+    const postMessage = vi.fn();
+    vi.stubGlobal("parent", { postMessage });
+    let calls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        calls += 1;
+        if (calls === 1) {
+          return new Response("<p>STILL ENHANCING</p>", {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+          });
+        }
+        return new Response("", { status: 500 });
+      }),
+    );
+
+    const view = render(<MarkdownViewer initialPath="docs/a.md" />);
+    await waitFor(() => {
+      expect(view.container.querySelector("#content")?.textContent).toContain("STILL ENHANCING");
+      expect(viewportApi.observeMermaidFences).toHaveBeenCalledTimes(1);
+    });
+
+    dispatchParentMessage(previewReloadMessage("docs/a.md"));
+
+    await waitFor(() => {
+      expect(postMessage).toHaveBeenCalledWith(
+        previewErrorMessage("docs/a.md"),
+        window.location.origin,
+      );
+    });
+    expect(view.container.querySelector("#content")?.textContent).toContain("STILL ENHANCING");
+    expect(disconnect).not.toHaveBeenCalled();
+  });
+
   it("drops a reload staging tree when a newer click wins", async () => {
     const postMessage = vi.fn();
     vi.stubGlobal("parent", { postMessage });

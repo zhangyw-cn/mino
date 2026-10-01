@@ -52,6 +52,7 @@ export function MarkdownViewer({ initialPath }: { initialPath: string }) {
   const [tocItems, setTocItems] = useState<TocItem[]>([]);
   const contentRef = useRef<HTMLElement>(null);
   const requestGen = useRef(0);
+  const reloadSerial = useRef(0);
   const currentRel = useRef(initialPath);
   const stopEnhanceRef = useRef<(() => void) | null>(null);
 
@@ -138,52 +139,65 @@ export function MarkdownViewer({ initialPath }: { initialPath: string }) {
     [startDeferredEnhance],
   );
 
-  const paintReload = useCallback(async (rel: string, clean: string, gen: number) => {
-    const content = contentRef.current;
-    if (!content || gen !== requestGen.current) return;
-    const staging = document.createElement("div");
-    staging.setAttribute("data-md-staging", "");
-    staging.style.position = "absolute";
-    staging.style.left = "0";
-    staging.style.top = "0";
-    staging.style.visibility = "hidden";
-    staging.style.pointerEvents = "none";
-    staging.style.width = `${content.clientWidth}px`;
-    document.body.appendChild(staging);
-    staging.innerHTML = clean;
-    try {
-      if (gen !== requestGen.current) return;
-      markExternalLinks(staging);
-      const stagedHeadings = Array.from(staging.querySelectorAll("h1, h2, h3")) as HTMLElement[];
-      ensureHeadingIds(stagedHeadings);
-      const prose = await import("./enhance-prose");
-      if (gen !== requestGen.current) return;
-      for (const block of prose.listCodeBlocks(staging)) prose.highlightCodeBlock(block);
-      for (const el of prose.listMathElements(staging)) prose.renderMathElement(el);
-      const mermaid = await import("./MermaidBlock");
-      if (gen !== requestGen.current) return;
-      await mermaid.replaceMermaidBlocksIn(staging, gen, () => requestGen.current);
-      if (gen !== requestGen.current) return;
-      const live = contentRef.current;
-      if (!live) return;
-      live.replaceChildren(...Array.from(staging.childNodes));
-      const headings = Array.from(live.querySelectorAll("h1, h2, h3")) as HTMLElement[];
-      setTocItems(ensureHeadingIds(headings));
-      setError(null);
-      setContentVersion(clean);
-      setCurrentPath(rel);
-      currentRel.current = rel;
-      postPreview(previewReadyMessage(rel));
-    } finally {
-      staging.remove();
-    }
-  }, []);
+  const paintReload = useCallback(
+    async (rel: string, clean: string, gen: number, ticket: number) => {
+      const isCurrent = () =>
+        gen === requestGen.current && ticket === reloadSerial.current;
+      const content = contentRef.current;
+      if (!content || !isCurrent()) return;
+      const staging = document.createElement("div");
+      staging.setAttribute("data-md-staging", "");
+      staging.style.position = "absolute";
+      staging.style.left = "0";
+      staging.style.top = "0";
+      staging.style.visibility = "hidden";
+      staging.style.pointerEvents = "none";
+      staging.style.width = `${content.clientWidth}px`;
+      document.body.appendChild(staging);
+      staging.innerHTML = clean;
+      try {
+        if (!isCurrent()) return;
+        markExternalLinks(staging);
+        const stagedHeadings = Array.from(
+          staging.querySelectorAll("h1, h2, h3"),
+        ) as HTMLElement[];
+        ensureHeadingIds(stagedHeadings);
+        const prose = await import("./enhance-prose");
+        if (!isCurrent()) return;
+        for (const block of prose.listCodeBlocks(staging)) prose.highlightCodeBlock(block);
+        for (const el of prose.listMathElements(staging)) prose.renderMathElement(el);
+        const mermaid = await import("./MermaidBlock");
+        if (!isCurrent()) return;
+        await mermaid.replaceMermaidBlocksIn(staging, gen, () => requestGen.current);
+        if (!isCurrent()) return;
+        const live = contentRef.current;
+        if (!live) return;
+        closeMermaidFullscreen();
+        stopEnhance();
+        live.replaceChildren(...Array.from(staging.childNodes));
+        const headings = Array.from(live.querySelectorAll("h1, h2, h3")) as HTMLElement[];
+        setTocItems(ensureHeadingIds(headings));
+        setError(null);
+        setContentVersion(clean);
+        setCurrentPath(rel);
+        currentRel.current = rel;
+        postPreview(previewReadyMessage(rel));
+      } finally {
+        staging.remove();
+      }
+    },
+    [stopEnhance],
+  );
 
   const loadAndPaint = useCallback(
     async (rel: string, mode: LoadMode) => {
-      const gen = ++requestGen.current;
-      stopEnhance();
-      closeMermaidFullscreen();
+      const isReload = mode === "reload";
+      const gen = isReload ? requestGen.current : ++requestGen.current;
+      const reloadTicket = isReload ? ++reloadSerial.current : 0;
+      if (!isReload) {
+        stopEnhance();
+        closeMermaidFullscreen();
+      }
       let clean: string;
       try {
         const res = await fetch("/api/html/" + encodePath(rel), { cache: "no-store" });
@@ -191,7 +205,8 @@ export function MarkdownViewer({ initialPath }: { initialPath: string }) {
         clean = await res.text();
       } catch {
         if (gen !== requestGen.current) return;
-        if (mode === "reload") {
+        if (isReload) {
+          if (reloadTicket !== reloadSerial.current) return;
           postPreview(previewErrorMessage(rel));
           return;
         }
@@ -199,8 +214,9 @@ export function MarkdownViewer({ initialPath }: { initialPath: string }) {
         return;
       }
       if (gen !== requestGen.current) return;
-      if (mode === "reload") {
-        await paintReload(rel, clean, gen);
+      if (isReload) {
+        if (reloadTicket !== reloadSerial.current) return;
+        await paintReload(rel, clean, gen, reloadTicket);
         return;
       }
       paintFast(rel, clean, gen);
