@@ -1,0 +1,41 @@
+package prerender
+
+import (
+	"bytes"
+
+	"github.com/microcosm-cc/bluemonday"
+	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/extension"
+	"github.com/yuin/goldmark/renderer/html"
+
+	"github.com/zhangyw-cn/mino/internal/catalog"
+)
+
+// MarkdownRenderer renders GFM Markdown to a sanitized HTML fragment.
+type MarkdownRenderer struct {
+	md     goldmark.Markdown
+	policy *bluemonday.Policy
+}
+
+func NewMarkdownRenderer() *MarkdownRenderer {
+	md := goldmark.New(
+		goldmark.WithExtensions(extension.GFM),
+		goldmark.WithRendererOptions(html.WithUnsafe()),
+	)
+	p := bluemonday.UGCPolicy()
+	p.AllowAttrs("class", "id").Globally()
+	return &MarkdownRenderer{md: md, policy: p}
+}
+
+func (m *MarkdownRenderer) ID() string { return "markdown-gfm-v1" }
+
+func (m *MarkdownRenderer) CanHandle(rel string) bool { return catalog.IsMarkdown(rel) }
+
+func (m *MarkdownRenderer) Render(src []byte) (string, error) {
+	pre := PreprocessMath(string(src))
+	var buf bytes.Buffer
+	if err := m.md.Convert([]byte(pre), &buf); err != nil {
+		return "", err
+	}
+	return m.policy.Sanitize(buf.String()), nil
+}
