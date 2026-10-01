@@ -9,7 +9,7 @@ import (
 
 func TestMarkdownRendererGFMAndCode(t *testing.T) {
 	r := prerender.NewMarkdownRenderer()
-	if r.ID() != "markdown-gfm-v1" {
+	if r.ID() != "markdown-gfm-v2" {
 		t.Fatalf("id %q", r.ID())
 	}
 	if !r.CanHandle("docs/a.md") || r.CanHandle("a.html") {
@@ -29,15 +29,58 @@ func TestMarkdownRendererGFMAndCode(t *testing.T) {
 
 func TestMarkdownRendererSanitize(t *testing.T) {
 	r := prerender.NewMarkdownRenderer()
-	html, err := r.Render([]byte(`<script>alert(1)</script>\n\nHello <em>x</em>`))
+	src := "<script>alert(1)</script>\n\n<iframe src=\"https://evil.test\"></iframe>\n\n" +
+		"<img src=x onerror=alert(2)>\n\nHello <em>x</em>\n"
+	html, err := r.Render([]byte(src))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(html, "<script") || strings.Contains(strings.ToLower(html), "alert(1)") {
-		t.Fatalf("script survived: %s", html)
+	lower := strings.ToLower(html)
+	for _, bad := range []string{"<script", "alert(1)", "<iframe", "evil.test", "onerror", "alert(2)"} {
+		if strings.Contains(lower, bad) {
+			t.Fatalf("%q survived sanitize: %s", bad, html)
+		}
 	}
-	if !strings.Contains(html, "<em>") {
+	if !strings.Contains(html, "<em>x</em>") {
 		t.Fatalf("safe markup stripped: %s", html)
+	}
+}
+
+func TestMarkdownRendererTaskList(t *testing.T) {
+	r := prerender.NewMarkdownRenderer()
+	html, err := r.Render([]byte("- [x] a\n- [ ] b\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(html, "<input"); n != 2 {
+		t.Fatalf("want 2 checkbox inputs, got %d: %s", n, html)
+	}
+	if n := strings.Count(html, `type="checkbox"`); n != 2 {
+		t.Fatalf("want 2 type=checkbox, got %d: %s", n, html)
+	}
+	if n := strings.Count(html, "checked"); n != 1 {
+		t.Fatalf("want exactly 1 checked input, got %d: %s", n, html)
+	}
+	items := strings.Split(html, "<li>")[1:]
+	if len(items) != 2 {
+		t.Fatalf("want 2 list items, got %d: %s", len(items), html)
+	}
+	if !strings.Contains(items[0], "checked") {
+		t.Fatalf("first item should be checked: %s", html)
+	}
+	if strings.Contains(items[1], "checked") {
+		t.Fatalf("second item should be unchecked: %s", html)
+	}
+}
+
+func TestMarkdownRendererDropsNonCheckboxInput(t *testing.T) {
+	r := prerender.NewMarkdownRenderer()
+	html, err := r.Render([]byte(`<input type="text" name="pwd">`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(html, `type="text"`) || strings.Contains(html, "name=") {
+		t.Fatalf("non-checkbox input attrs survived: %s", html)
 	}
 }
 

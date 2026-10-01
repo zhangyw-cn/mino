@@ -143,7 +143,7 @@ func TestServiceHTMLRerendersOnRendererMismatch(t *testing.T) {
 		t.Fatalf("html = %q, want re-render", html)
 	}
 	_, meta, ok, _ := cache.Load("docs/sample.md")
-	if !ok || meta.Renderer != "markdown-gfm-v1" {
+	if !ok || meta.Renderer != "markdown-gfm-v2" {
 		t.Fatalf("meta = %+v ok=%v", meta, ok)
 	}
 }
@@ -153,7 +153,7 @@ func TestServiceHTMLServesFreshCache(t *testing.T) {
 	cache := prerender.NewCache(root)
 	src, _ := os.ReadFile(filepath.Join(root, "docs", "sample.md"))
 	info, _ := os.Stat(filepath.Join(root, "docs", "sample.md"))
-	if err := cache.Store("docs/sample.md", "markdown-gfm-v1", info, src, "<p>from-cache</p>"); err != nil {
+	if err := cache.Store("docs/sample.md", "markdown-gfm-v2", info, src, "<p>from-cache</p>"); err != nil {
 		t.Fatal(err)
 	}
 	html, err := svc.HTML("docs/sample.md")
@@ -315,6 +315,39 @@ func TestServiceCatalogRemovedBeforeStoreDropsEntry(t *testing.T) {
 	}
 	if _, _, ok, _ := cache.Load("docs/sample.md"); ok {
 		t.Fatal("orphan cache entry left after Has re-check")
+	}
+}
+
+func TestServiceCloseWaitsForConcurrentWarm(t *testing.T) {
+	r := &stubRenderer{started: make(chan struct{}, 4), gate: make(chan struct{})}
+	_, _, svc := newStubService(t, r)
+
+	warmDone := make(chan struct{})
+	go func() { svc.Warm(); close(warmDone) }()
+	select {
+	case <-r.started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("warm did not start")
+	}
+
+	closeDone := make(chan struct{})
+	go func() { svc.Close(); close(closeDone) }()
+	select {
+	case <-closeDone:
+		t.Fatal("Close returned while Warm was still rendering")
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	close(r.gate)
+	select {
+	case <-closeDone:
+	case <-time.After(3 * time.Second):
+		t.Fatal("Close did not return after Warm finished")
+	}
+	select {
+	case <-warmDone:
+	default:
+		t.Fatal("Close returned before Warm returned")
 	}
 }
 

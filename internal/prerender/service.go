@@ -86,9 +86,22 @@ func NewService(workspaceRoot string, cat *catalog.Catalog, reg *Registry, worke
 	return s
 }
 
-// Warm ensures every renderable cataloged file has a fresh cache entry.
+// Warm ensures every renderable cataloged file has a fresh cache entry. It is
+// safe to run concurrently: Close waits for it and stops it early.
 func (s *Service) Warm() {
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return
+	}
+	s.wg.Add(1)
+	s.mu.Unlock()
+	defer s.wg.Done()
+
 	for _, rel := range s.cat.Paths() {
+		if s.isClosed() {
+			return
+		}
 		if s.reg.For(rel) == nil {
 			continue
 		}
@@ -96,6 +109,12 @@ func (s *Service) Warm() {
 			log.Printf("prerender: warm %s: %v", rel, err)
 		}
 	}
+}
+
+func (s *Service) isClosed() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.closed
 }
 
 // HandleEvents drops cache for removed paths and queues async rebuilds for

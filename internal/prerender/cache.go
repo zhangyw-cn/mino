@@ -16,12 +16,12 @@ import (
 
 // Meta describes a cached HTML fragment and its source fingerprint.
 type Meta struct {
-	Rel            string    `json:"rel"`
-	Renderer       string    `json:"renderer"`
-	SourceMtimeNs  int64     `json:"source_mtime_ns"`
-	SourceSize     int64     `json:"source_size"`
-	SourceSHA256   string    `json:"source_sha256"`
-	BuiltAt        time.Time `json:"built_at"`
+	Rel           string    `json:"rel"`
+	Renderer      string    `json:"renderer"`
+	SourceMtimeNs int64     `json:"source_mtime_ns"`
+	SourceSize    int64     `json:"source_size"`
+	SourceSHA256  string    `json:"source_sha256"`
+	BuiltAt       time.Time `json:"built_at"`
 }
 
 // Cache stores pre-rendered HTML under <root>/.mino/cache/html/.

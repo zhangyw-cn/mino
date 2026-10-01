@@ -61,7 +61,6 @@ func main() {
 	}
 
 	pre := prerender.NewService(abs, cat, prerender.NewRegistry(prerender.NewMarkdownRenderer()), 2)
-	pre.Warm()
 	defer pre.Close()
 
 	hub := server.NewHub()
@@ -87,6 +86,9 @@ func main() {
 		fail(err)
 	}
 	fmt.Printf("http://%s/\n", ln.Addr().String())
+
+	// Warming the HTML cache must not delay the URL; Close waits for it.
+	go pre.Warm()
 
 	httpSrv := &http.Server{Handler: srv.Handler()}
 	go func() {

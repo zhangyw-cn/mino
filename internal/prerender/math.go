@@ -252,6 +252,39 @@ func wrapMath(tag, cls, match, tex string) string {
 	return "<" + tag + ` class="` + cls + `">` + escapeTex(tex) + "</" + tag + ">"
 }
 
+// replaceDisplayBracket wraps \[ … \] blocks whose delimiters sit on their own
+// lines. The trailing newline is matched to anchor the closing delimiter but
+// left in the output, so adjacent blocks still see their leading newline. Each
+// scan restarts on that newline, so the leading ^ alternative cannot match a
+// mid-line position.
+func replaceDisplayBracket(text string) string {
+	var out strings.Builder
+	pos := 0
+	for pos < len(text) {
+		loc := displayBracketRe.FindStringSubmatchIndex(text[pos:])
+		if loc == nil {
+			break
+		}
+		matchStart := pos + loc[0]
+		lead := text[pos+loc[2] : pos+loc[3]]
+		tex := text[pos+loc[4] : pos+loc[5]]
+		trailStart := pos + loc[6]
+
+		out.WriteString(text[pos:matchStart])
+		if stashPlaceholder.MatchString(tex) {
+			out.WriteString(text[matchStart:trailStart])
+		} else {
+			out.WriteString(lead)
+			out.WriteString(`<div class="math-display">`)
+			out.WriteString(escapeTex(tex))
+			out.WriteString("</div>")
+		}
+		pos = trailStart
+	}
+	out.WriteString(text[pos:])
+	return out.String()
+}
+
 func replaceMath(text string) string {
 	text = displayDollarRe.ReplaceAllStringFunc(text, func(match string) string {
 		sub := displayDollarRe.FindStringSubmatch(match)
@@ -260,17 +293,7 @@ func replaceMath(text string) string {
 		}
 		return wrapMath("div", "math-display", match, sub[1])
 	})
-	text = displayBracketRe.ReplaceAllStringFunc(text, func(match string) string {
-		sub := displayBracketRe.FindStringSubmatch(match)
-		if len(sub) < 4 {
-			return match
-		}
-		lead, tex, trail := sub[1], sub[2], sub[3]
-		if stashPlaceholder.MatchString(tex) {
-			return match
-		}
-		return lead + `<div class="math-display">` + escapeTex(tex) + "</div>" + trail
-	})
+	text = replaceDisplayBracket(text)
 	text = inlineDollarRe.ReplaceAllStringFunc(text, func(match string) string {
 		sub := inlineDollarRe.FindStringSubmatch(match)
 		if len(sub) < 2 {

@@ -2,6 +2,7 @@ package prerender
 
 import (
 	"bytes"
+	"regexp"
 
 	"github.com/microcosm-cc/bluemonday"
 	"github.com/yuin/goldmark"
@@ -24,10 +25,13 @@ func NewMarkdownRenderer() *MarkdownRenderer {
 	)
 	p := bluemonday.UGCPolicy()
 	p.AllowAttrs("class", "id").Globally()
+	// GFM task lists render as disabled checkbox inputs; no other input type.
+	p.AllowAttrs("type").Matching(regexp.MustCompile(`^checkbox$`)).OnElements("input")
+	p.AllowAttrs("checked", "disabled").OnElements("input")
 	return &MarkdownRenderer{md: md, policy: p}
 }
 
-func (m *MarkdownRenderer) ID() string { return "markdown-gfm-v1" }
+func (m *MarkdownRenderer) ID() string { return "markdown-gfm-v2" }
 
 func (m *MarkdownRenderer) CanHandle(rel string) bool { return catalog.IsMarkdown(rel) }
 
