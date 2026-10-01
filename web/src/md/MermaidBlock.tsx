@@ -42,3 +42,25 @@ export async function replaceMermaidBlocksIn(
     }
   }
 }
+
+export async function renderMermaidFence(
+  code: HTMLElement,
+  gen: number,
+  currentGen: () => number,
+): Promise<void> {
+  if (gen !== currentGen() || !code.isConnected) return;
+  const pre = code.parentElement;
+  if (!pre || !code.classList.contains("language-mermaid")) return;
+  ensureMermaidInit();
+  const inst = createMermaidBlock(code.textContent || "");
+  if (gen !== currentGen() || !code.isConnected) return;
+  pre.replaceWith(inst.root);
+  try {
+    await mermaid.run({ nodes: [inst.diagramEl] });
+    if (gen !== currentGen()) return;
+    inst.cacheBaseSize();
+  } catch {
+    if (gen !== currentGen()) return;
+    inst.setRenderFailed();
+  }
+}
