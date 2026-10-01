@@ -188,6 +188,14 @@ func (c *Catalog) Search(q string) []string {
 	return results
 }
 
+// Paths returns a sorted copy of all cataloged file paths.
+func (c *Catalog) Paths() []string {
+	c.mu.RLock()
+	out := sortedKeys(c.files)
+	c.mu.RUnlock()
+	return out
+}
+
 func (c *Catalog) Has(rel string) bool {
 	rel, err := NormalizeRel(rel)
 	if err != nil {

@@ -318,3 +318,21 @@ func TestApplyFSChangeRemovesCatalogedFileReplacedBySymlink(t *testing.T) {
 		t.Fatalf("events: %+v", events)
 	}
 }
+
+func TestPathsSortedCopy(t *testing.T) {
+	_, c := setupWorkspace(t)
+	paths := c.Paths()
+	want := []string{"notes/a.html", "tools/timer.html"}
+	if len(paths) != len(want) {
+		t.Fatalf("Paths() = %v, want %v", paths, want)
+	}
+	for i := range want {
+		if paths[i] != want[i] {
+			t.Fatalf("Paths() = %v, want %v", paths, want)
+		}
+	}
+	paths[0] = "mutated"
+	if got := c.Paths()[0]; got != "notes/a.html" {
+		t.Fatalf("Paths() returned shared slice, got %q", got)
+	}
+}
