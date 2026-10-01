@@ -125,4 +125,23 @@ describe("observeMermaidFences", () => {
     expect(renderFence).toHaveBeenCalledTimes(1);
     expect(renderFence.mock.calls[0][0]).toBe(first);
   });
+
+  it("stops when the renderer fails to load", async () => {
+    vi.stubGlobal("IntersectionObserver", FakeIO);
+    const loadRenderer = vi.fn(async (): Promise<MermaidRenderer> => {
+      throw new Error("load failed");
+    });
+    const { first } = twoFences();
+    observeMermaidFences({
+      container: first.parentElement!.parentElement!,
+      gen: 1,
+      currentGen: () => 1,
+      loadRenderer,
+    });
+
+    FakeIO.last!.emit([first], true);
+    await vi.waitFor(() => expect(loadRenderer).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(loadRenderer).toHaveBeenCalledTimes(1);
+  });
 });
