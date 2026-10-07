@@ -8,7 +8,7 @@ const SCROLL_SPY_OFFSET = 48;
 type TocProps = {
   items: TocItem[];
   /** Bumps when markdown HTML is repainted so scroll-spy rebinds. */
-  contentVersion: string;
+  contentVersion: number;
 };
 
 export function Toc({ items, contentVersion }: TocProps) {

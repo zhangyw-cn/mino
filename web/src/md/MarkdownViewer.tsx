@@ -45,9 +45,29 @@ function markExternalLinks(root: ParentNode) {
 
 type LoadMode = "initial" | "navigate" | "reload";
 
+function mountStaging(content: HTMLElement): HTMLDivElement {
+  const staging = document.createElement("div");
+  staging.setAttribute("data-md-staging", "");
+  staging.className = "markdown-body";
+  const style = getComputedStyle(content);
+  const padX = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
+  staging.style.position = "absolute";
+  staging.style.left = "0";
+  staging.style.top = "0";
+  staging.style.visibility = "hidden";
+  staging.style.pointerEvents = "none";
+  staging.style.boxSizing = "content-box";
+  staging.style.padding = "0";
+  staging.style.height = "0";
+  staging.style.overflow = "hidden";
+  staging.style.width = `${Math.max(0, content.clientWidth - padX)}px`;
+  document.body.appendChild(staging);
+  return staging;
+}
+
 export function MarkdownViewer({ initialPath }: { initialPath: string }) {
   const [currentPath, setCurrentPath] = useState(initialPath);
-  const [contentVersion, setContentVersion] = useState("");
+  const [contentVersion, setContentVersion] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [tocItems, setTocItems] = useState<TocItem[]>([]);
   const contentRef = useRef<HTMLElement>(null);
@@ -64,8 +84,8 @@ export function MarkdownViewer({ initialPath }: { initialPath: string }) {
   const failPathChange = useCallback((rel: string, msg: string) => {
     closeMermaidFullscreen();
     const content = contentRef.current;
-    if (content) content.innerHTML = "";
-    setContentVersion("");
+    if (content) content.replaceChildren();
+    setContentVersion(0);
     setError(msg);
     setCurrentPath(rel);
     currentRel.current = rel;
@@ -122,13 +142,12 @@ export function MarkdownViewer({ initialPath }: { initialPath: string }) {
       const content = contentRef.current;
       if (!content || gen !== requestGen.current) return;
       closeMermaidFullscreen();
-      content.replaceChildren();
       content.innerHTML = clean;
       markExternalLinks(content);
       const headings = Array.from(content.querySelectorAll("h1, h2, h3")) as HTMLElement[];
       setTocItems(ensureHeadingIds(headings));
       setError(null);
-      setContentVersion(clean);
+      setContentVersion((version) => version + 1);
       setCurrentPath(rel);
       currentRel.current = rel;
       window.scrollTo(0, 0);
@@ -142,26 +161,16 @@ export function MarkdownViewer({ initialPath }: { initialPath: string }) {
   const paintReload = useCallback(
     async (rel: string, clean: string, gen: number, ticket: number) => {
       const isCurrent = () =>
-        gen === requestGen.current && ticket === reloadSerial.current;
+        gen === requestGen.current &&
+        ticket === reloadSerial.current &&
+        rel === currentRel.current;
       const content = contentRef.current;
       if (!content || !isCurrent()) return;
-      const staging = document.createElement("div");
-      staging.setAttribute("data-md-staging", "");
-      staging.style.position = "absolute";
-      staging.style.left = "0";
-      staging.style.top = "0";
-      staging.style.visibility = "hidden";
-      staging.style.pointerEvents = "none";
-      staging.style.width = `${content.clientWidth}px`;
-      document.body.appendChild(staging);
+      const staging = mountStaging(content);
       staging.innerHTML = clean;
       try {
         if (!isCurrent()) return;
         markExternalLinks(staging);
-        const stagedHeadings = Array.from(
-          staging.querySelectorAll("h1, h2, h3"),
-        ) as HTMLElement[];
-        ensureHeadingIds(stagedHeadings);
         const prose = await import("./enhance-prose");
         if (!isCurrent()) return;
         for (const block of prose.listCodeBlocks(staging)) prose.highlightCodeBlock(block);
@@ -178,7 +187,7 @@ export function MarkdownViewer({ initialPath }: { initialPath: string }) {
         const headings = Array.from(live.querySelectorAll("h1, h2, h3")) as HTMLElement[];
         setTocItems(ensureHeadingIds(headings));
         setError(null);
-        setContentVersion(clean);
+        setContentVersion((version) => version + 1);
         setCurrentPath(rel);
         currentRel.current = rel;
         postPreview(previewReadyMessage(rel));
@@ -207,6 +216,7 @@ export function MarkdownViewer({ initialPath }: { initialPath: string }) {
         if (gen !== requestGen.current) return;
         if (isReload) {
           if (reloadTicket !== reloadSerial.current) return;
+          if (rel !== currentRel.current) return;
           postPreview(previewErrorMessage(rel));
           return;
         }
@@ -216,6 +226,7 @@ export function MarkdownViewer({ initialPath }: { initialPath: string }) {
       if (gen !== requestGen.current) return;
       if (isReload) {
         if (reloadTicket !== reloadSerial.current) return;
+        if (rel !== currentRel.current) return;
         await paintReload(rel, clean, gen, reloadTicket);
         return;
       }

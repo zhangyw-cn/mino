@@ -8,10 +8,16 @@ export type ProseQueues = {
   math: HTMLElement[];
 };
 
+const FRAME_BUDGET_MS = 8;
+
+function isProseCode(el: Element): el is HTMLElement {
+  if (!(el instanceof HTMLElement)) return false;
+  if (el.classList.contains("language-mermaid")) return false;
+  return el.closest("pre.mermaid-source") == null;
+}
+
 export function listCodeBlocks(root: ParentNode): HTMLElement[] {
-  return Array.from(root.querySelectorAll("pre code")).filter(
-    (el) => !el.classList.contains("language-mermaid"),
-  ) as HTMLElement[];
+  return Array.from(root.querySelectorAll("pre code")).filter(isProseCode);
 }
 
 export function listMathElements(root: ParentNode): HTMLElement[] {
@@ -23,7 +29,7 @@ export function takeProseQueues(root: ParentNode): ProseQueues {
 }
 
 export function highlightCodeBlock(block: HTMLElement): void {
-  if (block.classList.contains("language-mermaid")) return;
+  if (!isProseCode(block)) return;
   try {
     hljs.highlightElement(block);
   } catch {
@@ -44,10 +50,15 @@ export function renderMathElement(el: HTMLElement): void {
   }
 }
 
-export function drainProseFrame(queues: ProseQueues): boolean {
-  const code = queues.code.shift();
-  if (code?.isConnected) highlightCodeBlock(code);
-  const math = queues.math.shift();
-  if (math?.isConnected) renderMathElement(math);
-  return queues.code.length > 0 || queues.math.length > 0;
+export function drainProseFrame(queues: ProseQueues, budgetMs = FRAME_BUDGET_MS): boolean {
+  const start = performance.now();
+  const more = () => queues.code.length > 0 || queues.math.length > 0;
+  while (more()) {
+    const code = queues.code.shift();
+    if (code?.isConnected) highlightCodeBlock(code);
+    const math = queues.math.shift();
+    if (math?.isConnected) renderMathElement(math);
+    if (performance.now() - start >= budgetMs) break;
+  }
+  return more();
 }

@@ -1,11 +1,17 @@
 import mermaid from "mermaid";
-import {
-  closeMermaidFullscreen,
-  createMermaidBlock,
-  type MermaidBlockInstance,
-} from "../lib/mermaid-block";
+import { createMermaidBlock, type MermaidBlockInstance } from "../lib/mermaid-block";
 
 let mermaidInitialized = false;
+let mermaidRunChain: Promise<unknown> = Promise.resolve();
+
+function runMermaid(node: HTMLElement): Promise<void> {
+  const run = mermaidRunChain.then(() => mermaid.run({ nodes: [node] }));
+  mermaidRunChain = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run.then(() => undefined);
+}
 
 function ensureMermaidInit() {
   if (mermaidInitialized) return;
@@ -19,7 +25,6 @@ export async function replaceMermaidBlocksIn(
   gen: number,
   currentGen: () => number,
 ): Promise<void> {
-  closeMermaidFullscreen();
   const blocks = container.querySelectorAll("pre code.language-mermaid");
   if (!blocks.length) return;
   if (gen !== currentGen()) return;
@@ -35,7 +40,7 @@ export async function replaceMermaidBlocksIn(
   for (const inst of instances) {
     if (gen !== currentGen()) return;
     try {
-      await mermaid.run({ nodes: [inst.diagramEl] });
+      await runMermaid(inst.diagramEl);
       inst.cacheBaseSize();
     } catch {
       inst.setRenderFailed();
@@ -56,7 +61,7 @@ export async function renderMermaidFence(
   if (gen !== currentGen() || !code.isConnected) return;
   pre.replaceWith(inst.root);
   try {
-    await mermaid.run({ nodes: [inst.diagramEl] });
+    await runMermaid(inst.diagramEl);
     if (gen !== currentGen()) return;
     inst.cacheBaseSize();
   } catch {

@@ -25,9 +25,9 @@ export function observeMermaidFences(options: {
     rendering = true;
     try {
       while (queue.length > 0 && alive()) {
-        rendererPromise ??= options.loadRenderer();
         let renderer: MermaidRenderer;
         try {
+          rendererPromise ??= options.loadRenderer();
           renderer = await rendererPromise;
         } catch {
           queue.length = 0;
@@ -36,7 +36,11 @@ export function observeMermaidFences(options: {
         if (!alive()) return;
         const code = queue.shift();
         if (!code?.isConnected) continue;
-        await renderer.renderFence(code, options.gen, options.currentGen);
+        try {
+          await renderer.renderFence(code, options.gen, options.currentGen);
+        } catch {
+          /* leave that fence as source */
+        }
       }
     } finally {
       rendering = false;

@@ -70,11 +70,10 @@ describe("observeMermaidFences", () => {
   it("observes with a 400px viewport margin and renders in document order, one at a time", async () => {
     vi.stubGlobal("IntersectionObserver", FakeIO);
     let releaseFirst: (() => void) | null = null;
-    const renderFence = vi.fn(
-      () =>
-        new Promise<void>((resolve) => {
-          releaseFirst = resolve;
-        }),
+    const renderFence = vi.fn((_code: HTMLElement) =>
+      new Promise<void>((resolve) => {
+        releaseFirst = resolve;
+      }),
     );
     const loadRenderer = vi.fn(async (): Promise<MermaidRenderer> => ({ renderFence }));
     const { container, first, second } = twoFences();
@@ -102,11 +101,10 @@ describe("observeMermaidFences", () => {
   it("drops a queued fence after disconnect", async () => {
     vi.stubGlobal("IntersectionObserver", FakeIO);
     let releaseFirst: (() => void) | null = null;
-    const renderFence = vi.fn(
-      () =>
-        new Promise<void>((resolve) => {
-          releaseFirst = resolve;
-        }),
+    const renderFence = vi.fn((_code: HTMLElement) =>
+      new Promise<void>((resolve) => {
+        releaseFirst = resolve;
+      }),
     );
     const { container, first, second } = twoFences();
     const stop = observeMermaidFences({
@@ -141,6 +139,24 @@ describe("observeMermaidFences", () => {
 
     FakeIO.last!.emit([first], true);
     await vi.waitFor(() => expect(loadRenderer).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(loadRenderer).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops when the renderer throws before returning a promise", async () => {
+    vi.stubGlobal("IntersectionObserver", FakeIO);
+    const loadRenderer = vi.fn((): Promise<MermaidRenderer> => {
+      throw new Error("sync");
+    });
+    const { first } = twoFences();
+    observeMermaidFences({
+      container: first.parentElement!.parentElement!,
+      gen: 1,
+      currentGen: () => 1,
+      loadRenderer,
+    });
+
+    FakeIO.last!.emit([first], true);
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(loadRenderer).toHaveBeenCalledTimes(1);
   });

@@ -14,7 +14,7 @@ const viewportApi = vi.hoisted(() => ({
 }));
 
 vi.mock("./mermaid-viewport", () => ({
-  observeMermaidFences: (...args: unknown[]) => viewportApi.observeMermaidFences(...args),
+  observeMermaidFences: viewportApi.observeMermaidFences,
 }));
 
 const mermaidHold = vi.hoisted(() => ({
@@ -136,6 +136,11 @@ describe("MarkdownViewer", () => {
       ),
     );
 
+    let clock = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => {
+      clock += 8;
+      return clock;
+    });
     const view = render(<MarkdownViewer initialPath="docs/a.md" />);
     await waitFor(() => {
       expect(postMessage).toHaveBeenCalledWith(
@@ -294,6 +299,16 @@ describe("MarkdownViewer", () => {
     mermaidHold.hold = true;
     dispatchParentMessage(previewReloadMessage("docs/a.md"));
     await waitFor(() => expect(mermaidHold.finish.size).toBe(1));
+    const staging = document.querySelector("[data-md-staging]") as HTMLElement | null;
+    expect(staging?.classList.contains("markdown-body")).toBe(true);
+    expect(staging?.style.boxSizing).toBe("content-box");
+    expect(staging?.style.height).toBe("0px");
+    expect(staging?.style.overflow).toBe("hidden");
+    expect(staging?.style.padding).toBe("0px");
+    const visibleId = view.container.querySelector("#content h1")?.id ?? "";
+    expect(visibleId).not.toBe("");
+    expect(document.querySelectorAll(`[id="${visibleId}"]`).length).toBe(1);
+    expect(staging?.querySelector("h1")?.id ?? "").toBe("");
     expect(view.container.querySelector("#content")?.textContent).toContain("OLD BODY");
     expect(view.container.querySelector("#content")?.textContent).not.toContain("NEW BODY");
     expect(view.container.querySelector("#toc-nav")?.textContent).toContain("Old Title");
@@ -409,5 +424,79 @@ describe("MarkdownViewer", () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(view.container.querySelector("#content")?.textContent).toContain("CLICK B");
     expect(view.container.querySelector("#content")?.textContent).not.toContain("RELOAD");
+  });
+
+  it("drops a reload that finishes after a newer click paints", async () => {
+    const postMessage = vi.fn();
+    vi.stubGlobal("parent", { postMessage });
+    let resolveB: (value: Response) => void = () => {};
+    const slowB = new Promise<Response>((resolve) => {
+      resolveB = resolve;
+    });
+    let aCalls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("b.md")) return slowB;
+        aCalls += 1;
+        const body = aCalls === 1 ? "<p>A ONE</p>" : "<p>A TWO</p>";
+        return new Response(body, { status: 200, headers: { "Content-Type": "text/html" } });
+      }),
+    );
+    const view = render(<MarkdownViewer initialPath="docs/a.md" />);
+    await waitFor(() => {
+      expect(view.container.querySelector("#content")?.textContent).toContain("A ONE");
+    });
+    mermaidHold.hold = true;
+    dispatchParentMessage(previewNavigateMessage("docs/b.md"));
+    dispatchParentMessage(previewReloadMessage("docs/a.md"));
+    await waitFor(() => expect(mermaidHold.finish.size).toBe(1));
+    resolveB(new Response("<p>B BODY</p>", { status: 200, headers: { "Content-Type": "text/html" } }));
+    await waitFor(() => {
+      expect(view.container.querySelector("#content")?.textContent).toContain("B BODY");
+    });
+    const finish = mermaidHold.finish.values().next().value as () => void;
+    finish();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(view.container.querySelector("#content")?.textContent).toContain("B BODY");
+    expect(view.container.querySelector("#content")?.textContent).not.toContain("A TWO");
+    expect(view.container.querySelector("#content")?.getAttribute("data-path")).toBe("docs/b.md");
+  });
+
+  it("does not let a stale prose queue change the newer body", async () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+      frames.push(cb);
+      return frames.length;
+    });
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        const html = url.includes("b.md")
+          ? "<p>NEW BODY</p>"
+          : '<pre><code class="language-js">OLD CODE</code></pre>';
+        return new Response(html, { status: 200, headers: { "Content-Type": "text/html" } });
+      }),
+    );
+    const view = render(<MarkdownViewer initialPath="docs/a.md" />);
+    await waitFor(() => {
+      expect(view.container.querySelector("#content")?.textContent).toContain("OLD CODE");
+    });
+    const queued = frames.splice(0, frames.length);
+    for (const cb of queued) cb(0);
+    dispatchParentMessage(previewNavigateMessage("docs/b.md"));
+    await waitFor(() => {
+      expect(view.container.querySelector("#content")?.textContent).toContain("NEW BODY");
+    });
+    for (let i = 0; i < 5; i++) {
+      const batch = frames.splice(0, frames.length);
+      for (const cb of batch) cb(0);
+      await Promise.resolve();
+    }
+    expect(view.container.querySelector("#content")?.textContent).toContain("NEW BODY");
+    expect(view.container.querySelector("#content")?.textContent).not.toContain("OLD CODE");
   });
 });

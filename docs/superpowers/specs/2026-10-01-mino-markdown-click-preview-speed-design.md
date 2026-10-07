@@ -59,9 +59,9 @@ Fast path order:
 6. Post `preview-ready` for this path.
 7. On the next animation frame, if this generation is still current, start enhancement (below). A successful empty body still commits, posts `preview-ready`, and starts no block work.
 
-**Live reload** (`preview-reload`) does not use the fast path. It fetches the same URL, fully enhances a staging tree (including the same external-link attributes and heading ids), swaps that tree into `#content`, rebuilds the TOC from the swapped headings, and only then posts `preview-ready`. Until the swap, `#content` still shows the pre-reload body and the previous TOC. The viewer does not call `scrollTo` on reload. A reload whose path does not match the viewer’s current path is ignored, as today.
+**Live reload** (`preview-reload`) does not use the fast path. It fetches the same URL, fully enhances a staging tree (including the same external-link attributes), swaps that tree into `#content`, assigns heading ids on the swapped headings, rebuilds the TOC, and only then posts `preview-ready`. Heading ids are not assigned while the staging tree shares the document with the visible body, so the two trees do not carry duplicate ids. Until the swap, `#content` still shows the pre-reload body and the previous TOC, and an open Mermaid fullscreen overlay stays up. The viewer does not call `scrollTo` on reload. A reload whose path does not match the viewer’s current path is ignored.
 
-The existing request generation applies to both paths. A newer click or reload increments it. Fetches, TOC updates, scrolls, `preview-ready`, and enhancement results from an older generation are dropped.
+A click increments the request generation. A reload does not: it keeps that generation and carries its own ticket. A reload is applied only while its path is still the path on screen. Fetches, TOC updates, scrolls, `preview-ready`, and enhancement results from an older click are dropped. A reload that finishes after a newer click has painted is dropped the same way.
 
 Refreshing the tab reopens the last file through `initial`, so it follows the fast path. There is no restore-only code.
 
@@ -73,7 +73,7 @@ Refreshing the tab reopens the last file through `initial`, so it follows the fa
 
 On the frame after `preview-ready`, dynamically import the prose module (highlight.js, KaTeX, and their CSS). The viewer caches that module promise for later files.
 
-When the module is ready, two queues drain on animation frames: at most one `pre code` block and one `.math-inline` / `.math-display` element per frame. Skip `code.language-mermaid` in the highlight queue. A block that throws keeps the existing failure UI: class `render-error`, text `Highlight failed` or `Math render failed`. Other blocks continue. The article stays. Enhancement failure does not post `preview-error`.
+When the module is ready, two queues drain on animation frames. Each frame keeps going until about 8 ms has been used, and always finishes at least one code block and one math element when both queues still have work. Skip `code.language-mermaid` and code inside `pre.mermaid-source`. A block that throws keeps the existing failure UI: class `render-error`, text `Highlight failed` or `Math render failed`. Other blocks continue. The article stays. Enhancement failure does not post `preview-error`.
 
 ### Mermaid
 
@@ -89,7 +89,7 @@ A new generation disconnects the observer and ignores in-flight highlight, math,
 
 ### Reload staging
 
-Reload dynamically imports the prose module and `MermaidBlock`, then enhances **every** code block, formula, and Mermaid diagram before the user sees the new body. Do this on a staging element that is in the document and out of flow, with its content-box width set to `#content`’s width, so Mermaid can measure. Do not use `display: none`. Reload does not use the per-frame queues or the intersection observer.
+Reload dynamically imports the prose module and `MermaidBlock`, then enhances **every** code block, formula, and Mermaid diagram before the user sees the new body. Do this on a staging element that is in the document and out of flow: `position: absolute`, `visibility: hidden`, `height: 0`, `overflow: hidden`, not `display: none`. It uses the `markdown-body` class for the same font metrics, with inline padding cleared, `box-sizing: content-box`, and its width set to `#content`’s content box so Mermaid measures the visible column. Reload does not use the per-frame queues or the intersection observer. Fullscreen is closed at the swap, not while the staging tree is still hidden.
 
 When enhancement finishes and the generation is still current, move the staging element’s child nodes into `#content` in one swap (move nodes; do not serialize them back through the HTML string). Then post `preview-ready`. Node move keeps Mermaid listeners that were attached on the staging tree.
 
@@ -102,6 +102,7 @@ When enhancement finishes and the generation is still current, move the staging 
 | One highlight, math, or Mermaid block fails | Mark that block failed. Leave the article. Do not post `preview-error`. |
 | Reload fetch fails | Post `preview-error`. Leave the pre-reload body. |
 | Reload enhancement loses to a newer click | Drop the staging tree. Do not swap it in and do not post `preview-ready` for the reload. |
+| Reload finishes after a newer click has painted | Drop the reload. Leave the newer body. Do not post `preview-ready` for the old path. |
 
 Click and first load scroll to the top once, when the new body is committed. Later enhancement does not scroll. Reload does not change scroll position.
 
@@ -123,7 +124,7 @@ Tests live in `web/src/md/MarkdownViewer.test.tsx` and beside the new prose help
 
 - **Click and first load:** after `/api/html/` resolves, `#content` contains the new body and `preview-ready` has been posted while highlight and Mermaid are still unfinished. The existing test that waits for Mermaid before `preview-ready` moves to the reload path only.
 - **Stale click:** a slower response must not post `preview-ready` for the old path and must not replace the current body. Keep the existing stale-navigate test.
-- **Prose queues:** with fake animation frames, each frame highlights at most one code block and typesets at most one math element. A late result from an old generation does not mutate the new body.
+- **Prose queues:** a frame stops once about 8 ms is spent, and a frame whose work is cheaper than that finishes the remaining blocks. A late result from an old generation does not mutate the new body. Mermaid source panes are not highlighted.
 - **Mermaid:** a fence outside the root margin stays `pre code.language-mermaid`. A fence inside the margin is replaced by the existing diagram block and rendered. After the observer is disconnected, a late render does not change the new document. A document with no fences does not import the Mermaid module.
 - **Reload:** `preview-ready` is posted only after every enhancement has finished; the pre-reload body remains until that swap; scroll position is unchanged. A failed reload fetch posts `preview-error` and keeps the pre-reload body.
 - **Click fetch failure:** the body shows `Failed to load markdown.` and `preview-ready` is posted.

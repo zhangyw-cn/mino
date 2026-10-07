@@ -32,6 +32,7 @@ function sampleRoot(): HTMLElement {
     '<span class="math-inline">a</span>',
     '<span class="math-inline">b</span>',
     '<pre><code class="language-mermaid">graph TD</code></pre>',
+    '<pre class="mermaid-source"><code>diagram source</code></pre>',
   ].join("");
   document.body.appendChild(root);
   return root;
@@ -48,7 +49,12 @@ describe("enhance-prose", () => {
     });
   });
 
-  it("drains one code block and one math element per frame, skipping mermaid", () => {
+  it("stops a frame once the time budget is spent, skipping mermaid", () => {
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => {
+      now += 8;
+      return now;
+    });
     const root = sampleRoot();
     const queues = takeProseQueues(root);
 
@@ -59,7 +65,17 @@ describe("enhance-prose", () => {
     expect(root.querySelectorAll("code.hljs").length).toBe(1);
     expect(root.querySelectorAll(".katex").length).toBe(1);
     expect(root.querySelector("code.language-mermaid")?.classList.contains("hljs")).toBe(false);
+    expect(root.querySelector("pre.mermaid-source code")?.classList.contains("hljs")).toBe(false);
 
+    expect(drainProseFrame(queues)).toBe(false);
+    expect(root.querySelectorAll("code.hljs").length).toBe(2);
+    expect(root.querySelectorAll(".katex").length).toBe(2);
+  });
+
+  it("finishes cheap blocks in one frame while the budget remains", () => {
+    vi.spyOn(performance, "now").mockReturnValue(0);
+    const root = sampleRoot();
+    const queues = takeProseQueues(root);
     expect(drainProseFrame(queues)).toBe(false);
     expect(root.querySelectorAll("code.hljs").length).toBe(2);
     expect(root.querySelectorAll(".katex").length).toBe(2);
