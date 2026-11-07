@@ -1,3 +1,60 @@
+import { parsePreviewWidth, type PreviewWidth } from "./preview-width";
+
+export type WorkspaceConfig = {
+  name: string;
+  port: number;
+  host: string;
+  ignore: string[];
+  previewWidth: PreviewWidth;
+};
+
+type ConfigResponse = {
+  name?: string;
+  port?: number;
+  host?: string;
+  ignore?: string[] | null;
+  previewWidth?: unknown;
+  error?: string;
+};
+
+function toWorkspaceConfig(body: ConfigResponse): WorkspaceConfig {
+  return {
+    name: body.name ?? "",
+    port: typeof body.port === "number" ? body.port : 0,
+    host: body.host ?? "",
+    ignore: Array.isArray(body.ignore) ? body.ignore : [],
+    previewWidth: parsePreviewWidth(body.previewWidth),
+  };
+}
+
+async function configError(response: Response): Promise<Error> {
+  try {
+    const body = (await response.json()) as ConfigResponse;
+    if (body.error) return new Error(body.error);
+  } catch {
+    /* response had no JSON error */
+  }
+  return new Error(`HTTP ${response.status}`);
+}
+
+export async function fetchConfig(signal?: AbortSignal): Promise<WorkspaceConfig> {
+  const response = await fetch("/api/config", { signal });
+  if (!response.ok) throw await configError(response);
+  return toWorkspaceConfig((await response.json()) as ConfigResponse);
+}
+
+export async function patchConfig(
+  body: Partial<WorkspaceConfig>,
+): Promise<WorkspaceConfig> {
+  const response = await fetch("/api/config", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) throw await configError(response);
+  return toWorkspaceConfig((await response.json()) as ConfigResponse);
+}
+
 export type TreeNode = {
   name: string;
   path: string;

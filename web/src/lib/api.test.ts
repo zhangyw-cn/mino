@@ -1,6 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   collectDirPaths,
+  fetchConfig,
+  patchConfig,
   pruneExpandedPaths,
   type TreeNode,
 } from "./api";
@@ -50,5 +52,51 @@ describe("pruneExpandedPaths", () => {
 
   it("always includes the virtual root even when expanded was empty", () => {
     expect(pruneExpandedPaths([], ["docs"])).toEqual(new Set([""]));
+  });
+});
+
+describe("config api", () => {
+  it("reads previewWidth and posts only the keys it was given", async () => {
+    const calls: { url: string; method: string; body: string | null }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      (input: RequestInfo | URL, init?: RequestInit) => {
+        calls.push({
+          url: String(input),
+          method: init?.method ?? "GET",
+          body: typeof init?.body === "string" ? init.body : null,
+        });
+        const payload =
+          (init?.method ?? "GET") === "PATCH"
+            ? { name: "demo", port: 9, host: "127.0.0.1", ignore: ["tmp/**"], previewWidth: "full" }
+            : { name: "demo", port: 9, host: "127.0.0.1", ignore: [], previewWidth: "nope" };
+        return Promise.resolve(
+          new Response(JSON.stringify(payload), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      },
+    );
+
+    await expect(fetchConfig()).resolves.toMatchObject({ previewWidth: "wide", ignore: [] });
+    await patchConfig({ previewWidth: "full" });
+    expect(calls[1]).toMatchObject({
+      url: "/api/config",
+      method: "PATCH",
+      body: JSON.stringify({ previewWidth: "full" }),
+    });
+
+    vi.unstubAllGlobals();
+  });
+
+  it("throws the server error string", async () => {
+    vi.stubGlobal("fetch", () =>
+      Promise.resolve(
+        new Response(JSON.stringify({ error: "名称不能为空" }), { status: 400 }),
+      ),
+    );
+    await expect(patchConfig({ name: " " })).rejects.toThrow("名称不能为空");
+    vi.unstubAllGlobals();
   });
 });
