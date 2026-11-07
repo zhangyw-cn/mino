@@ -92,6 +92,19 @@ describe("interactive variants CSS contract", () => {
     expect(indexCss).toContain("--spacing-sidebar: var(--mino-sidebar-width)");
   });
 
+  it("keeps disabled text color above text color utilities", () => {
+    const componentsAt = indexCss.indexOf("@layer components");
+    const utilitiesAt = indexCss.indexOf("@layer utilities");
+    expect(utilitiesAt).toBeGreaterThan(componentsAt);
+    const utilities = indexCss.slice(utilitiesAt);
+    expect(utilities).toContain(".mino-icon-button:disabled");
+    expect(utilities).toContain(".mino-list-row:disabled");
+    expect(utilities).toContain(".mino-chrome-button:disabled");
+    expect(utilities).toContain(".mino-status-chip:disabled");
+    expect(utilities).toContain("color: var(--mino-fg-subtle)");
+    expect(indexCss.slice(componentsAt, utilitiesAt)).not.toContain("--mino-fg-subtle");
+  });
+
   it("marks disabled icon buttons with the shared variant class", () => {
     const view = render(
       <button type="button" className="mino-icon-button" disabled aria-label="Expand all">

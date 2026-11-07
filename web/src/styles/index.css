@@ -133,7 +133,6 @@
   .mino-icon-button:disabled,
   .mino-icon-button[aria-disabled="true"] {
     cursor: not-allowed;
-    color: var(--mino-fg-subtle);
   }
 
   .mino-icon-button:disabled:hover,
@@ -161,7 +160,6 @@
   .mino-list-row:disabled,
   .mino-list-row[aria-disabled="true"] {
     cursor: not-allowed;
-    color: var(--mino-fg-subtle);
   }
 
   .mino-list-row:disabled:hover,
@@ -197,7 +195,6 @@
   .mino-chrome-button:disabled,
   .mino-chrome-button[aria-disabled="true"] {
     cursor: not-allowed;
-    color: var(--mino-fg-subtle);
   }
 
   .mino-status-chip {
@@ -220,6 +217,18 @@
   .mino-status-chip:disabled,
   .mino-status-chip[aria-disabled="true"] {
     cursor: not-allowed;
+  }
+}
+
+@layer utilities {
+  .mino-icon-button:disabled,
+  .mino-icon-button[aria-disabled="true"],
+  .mino-list-row:disabled,
+  .mino-list-row[aria-disabled="true"],
+  .mino-chrome-button:disabled,
+  .mino-chrome-button[aria-disabled="true"],
+  .mino-status-chip:disabled,
+  .mino-status-chip[aria-disabled="true"] {
     color: var(--mino-fg-subtle);
   }
 }
