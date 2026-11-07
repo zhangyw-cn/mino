@@ -14,6 +14,7 @@ import (
 
 	"github.com/zhangyw-cn/mino/internal/asset"
 	"github.com/zhangyw-cn/mino/internal/catalog"
+	"github.com/zhangyw-cn/mino/internal/config"
 	"github.com/zhangyw-cn/mino/internal/prerender"
 	"github.com/zhangyw-cn/mino/internal/ui"
 )
@@ -94,6 +95,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/search", s.searchHandler)
 	mux.Handle("GET /api/events", s.hub)
 	mux.HandleFunc("GET /api/meta", s.metaHandler)
+	mux.HandleFunc("GET /api/config", s.getConfig)
+	mux.HandleFunc("PATCH /api/config", s.patchConfig)
 	mux.HandleFunc("GET /api/raw/", s.rawHandler)
 	mux.HandleFunc("GET /api/html/", s.htmlHandler)
 	mux.HandleFunc("GET /apps/", s.appsHandler)
@@ -129,6 +132,81 @@ func (s *Server) metaHandler(w http.ResponseWriter, _ *http.Request) {
 		Name:         s.cfgName,
 		WatchEnabled: enabled,
 	})
+}
+
+type configJSON struct {
+	Name         string   `json:"name"`
+	Port         int      `json:"port"`
+	Host         string   `json:"host"`
+	Ignore       []string `json:"ignore"`
+	PreviewWidth string   `json:"previewWidth"`
+}
+
+func configBody(cfg config.Config) configJSON {
+	ignore := cfg.Ignore
+	if ignore == nil {
+		ignore = []string{}
+	}
+	return configJSON{
+		Name:         cfg.Name,
+		Port:         cfg.Port,
+		Host:         cfg.Host,
+		Ignore:       ignore,
+		PreviewWidth: cfg.PreviewWidth,
+	}
+}
+
+func writeConfigError(w http.ResponseWriter, status int, message string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(struct {
+		Error string `json:"error"`
+	}{Error: message})
+}
+
+func (s *Server) getConfig(w http.ResponseWriter, _ *http.Request) {
+	cfg, err := config.Load(s.root)
+	if err != nil {
+		writeConfigError(w, http.StatusInternalServerError, "无法读取配置")
+		return
+	}
+	writeJSON(w, configBody(cfg))
+}
+
+func (s *Server) patchConfig(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Name         *string   `json:"name"`
+		Port         *int      `json:"port"`
+		Host         *string   `json:"host"`
+		Ignore       *[]string `json:"ignore"`
+		PreviewWidth *string   `json:"previewWidth"`
+	}
+	dec := json.NewDecoder(r.Body)
+	if err := dec.Decode(&body); err != nil {
+		if errors.Is(err, io.EOF) {
+			writeConfigError(w, http.StatusBadRequest, "没有要保存的字段")
+			return
+		}
+		writeConfigError(w, http.StatusBadRequest, "请求无效")
+		return
+	}
+	cfg, err := config.Apply(s.root, config.Patch{
+		Name:         body.Name,
+		Port:         body.Port,
+		Host:         body.Host,
+		Ignore:       body.Ignore,
+		PreviewWidth: body.PreviewWidth,
+	})
+	if err != nil {
+		var cerr *config.Error
+		if errors.As(err, &cerr) {
+			writeConfigError(w, cerr.Status, cerr.Message)
+			return
+		}
+		writeConfigError(w, http.StatusInternalServerError, "无法读取配置")
+		return
+	}
+	writeJSON(w, configBody(cfg))
 }
 
 func (s *Server) appsHandler(w http.ResponseWriter, r *http.Request) {

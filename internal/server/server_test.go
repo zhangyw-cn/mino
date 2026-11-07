@@ -2,7 +2,9 @@ package server_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -715,5 +717,153 @@ func TestAPIHTML(t *testing.T) {
 	res.Body.Close()
 	if res.StatusCode != http.StatusOK {
 		t.Fatalf("raw status = %d", res.StatusCode)
+	}
+}
+
+func TestConfigGetReturnsFilePort(t *testing.T) {
+	_, ts, root := newTestServer(t)
+	defer ts.Close()
+
+	dir := filepath.Join(root, ".mino")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	listenPort := ts.Listener.Addr().(*net.TCPAddr).Port
+	filePort := 7529
+	if filePort == listenPort {
+		filePort = 7530
+	}
+	content := []byte(fmt.Sprintf("name = \"demo\"\nport = %d\nhost = \"127.0.0.1\"\nignore = [\"tmp/**\"]\npreview_width = \"full\"\n", filePort))
+	if err := os.WriteFile(filepath.Join(dir, "config.toml"), content, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := http.Get(ts.URL + "/api/config")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var body struct {
+		Name         string   `json:"name"`
+		Port         int      `json:"port"`
+		Host         string   `json:"host"`
+		Ignore       []string `json:"ignore"`
+		PreviewWidth string   `json:"previewWidth"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	if res.StatusCode != http.StatusOK {
+		t.Fatal(res.Status)
+	}
+	if body.Name != "demo" || body.Port != filePort || body.Host != "127.0.0.1" || body.PreviewWidth != "full" || len(body.Ignore) != 1 || body.Ignore[0] != "tmp/**" {
+		t.Fatalf("config: %+v", body)
+	}
+}
+
+func TestConfigPatchAndErrors(t *testing.T) {
+	_, ts, root := newTestServer(t)
+	defer ts.Close()
+	path := filepath.Join(root, ".mino", "config.toml")
+
+	res, err := http.Get(ts.URL + "/api/config")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatal(res.Status)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("missing file was not created: %v", err)
+	}
+
+	req, err := http.NewRequest(http.MethodPatch, ts.URL+"/api/config", strings.NewReader(`{"previewWidth":"full","unknown":true}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	res, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var patched struct {
+		Name         string `json:"name"`
+		PreviewWidth string `json:"previewWidth"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&patched); err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK || patched.PreviewWidth != "full" || patched.Name == "" {
+		t.Fatalf("width patch: status %d body %+v", res.StatusCode, patched)
+	}
+
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err = http.NewRequest(http.MethodPatch, ts.URL+"/api/config", strings.NewReader(`{"name":"   "}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var failure struct {
+		Error string `json:"error"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&failure); err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusBadRequest || failure.Error != "名称不能为空" {
+		t.Fatalf("blank name: %d %q", res.StatusCode, failure.Error)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != string(before) {
+		t.Fatal("invalid patch rewrote the file")
+	}
+
+	req, err = http.NewRequest(http.MethodPatch, ts.URL+"/api/config", strings.NewReader("{"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.NewDecoder(res.Body).Decode(&failure); err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusBadRequest || failure.Error != "请求无效" {
+		t.Fatalf("malformed json: %d %q", res.StatusCode, failure.Error)
+	}
+
+	if err := os.WriteFile(path, []byte("port = [\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err = http.Get(ts.URL + "/api/config")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.NewDecoder(res.Body).Decode(&failure); err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusInternalServerError || failure.Error != "无法读取配置" {
+		t.Fatalf("unreadable get: %d %q", res.StatusCode, failure.Error)
+	}
+	body, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(body) != "port = [\n" {
+		t.Fatalf("unreadable file changed: %s", body)
 	}
 }
