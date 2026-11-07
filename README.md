@@ -48,25 +48,28 @@ name = "my-apps"
 port = 0
 host = "127.0.0.1"
 ignore = ["archive/**"]
+preview_width = "wide"
 ```
 
 - `name`: workspace name shown in the Command Center
 - `port`: listening port; `0` asks the OS for a free port
 - `host`: listening address
 - `ignore`: additional root-relative glob patterns to exclude
+- `preview_width`: Markdown preview width, `standard` (标宽), `wide` (较宽), or `full` (全宽). Missing or unrecognized values read as `wide`.
 
 `.mino`, `.git`, `.hg`, `.svn`, and `node_modules` (including nested copies) are always ignored.
 
 ## Workbench
 
 - **Explorer** lists catalogued HTML and Markdown files. Collapse it from the activity bar.
+- **Settings** (设置) is the button at the bottom of the Explorer sidebar. It replaces the file tree until it is clicked again. Preview width applies immediately. Name, port, host, and extra ignore patterns are saved into `.mino/config.toml` and apply the next time mino starts. The port field shows the file value; `--port` still wins for the current process. Collapsing the sidebar hides the button with the sidebar.
 - **Command Center** (top bar) shows the workspace name. Click it, or press **Ctrl/Cmd+E** or **Ctrl/Cmd+P** (also works while the preview iframe is focused), to open **Quick Open**.
 - **Quick Open** fuzzy-filters by filename. An empty query lists session recents (up to 10). Enter or click opens the file, expands its tree ancestors, and closes the overlay. Escape dismisses it.
 - **Preview** loads the selected file in an iframe. Clicking the already-open file does not reload it. Markdown-to-Markdown clicks reuse the viewer document and show the new HTML immediately; highlight, formulas, and Mermaid finish after that. Breadcrumbs show the relative path.
 - **Live reload** watches the workspace. Added / removed / changed files update the tree; a change to the open Markdown file refetches in the existing viewer and keeps the previous body until the fully enhanced replacement is ready; a change to the open HTML file reloads the iframe; a removal clears the preview. If the watcher cannot start, a banner asks you to refresh manually.
 - **Same-tab refresh** reopens the file you were previewing. That path is stored in this tab’s `sessionStorage` under `mino-open-path`. A new tab on `/` starts with no file selected.
 
-The status bar is visible at the bottom. For `.md` files it exposes 标宽 / 较宽 / 全宽 (960px / 1400px / fill); the default is 较宽. The choice is stored in this origin’s `localStorage` under `mino-md-preview-width` and applies to all Markdown files.
+The status bar is visible at the bottom. For `.md` files it exposes 标宽 / 较宽 / 全宽 (960px / 1400px / fill); the default is 较宽. The choice is stored in `.mino/config.toml` as `preview_width` and applies to all Markdown files. The Explorer settings form edits the same value.
 
 ### Manual smoke (after UI changes)
 
@@ -78,6 +81,7 @@ With `cd web && npm run build` then `go run ./cmd/mino ./example --port 52341`:
 4. Refresh the browser tab; the last preview path restores via `mino-open-path`.
 5. With `tools/styled.html` open, edit `tools/styled.css` on disk; the preview reloads.
 6. Stop the watcher (or force `watchEnabled=false` via a failing `/api/meta` in tests); banner “Live reload unavailable…” appears.
+7. Open 设置, switch the open Markdown file to 全宽, refresh, and confirm the width remains. Save a different workspace name and confirm the command center keeps the current name until mino is restarted.
 
 ## Markdown preview
 
