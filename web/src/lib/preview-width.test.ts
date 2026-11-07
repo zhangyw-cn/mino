@@ -1,35 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
-  STORAGE_KEY,
   DEFAULT_WIDTH,
   WIDTH_LABELS,
   parsePreviewWidth,
   isMarkdownPath,
-  readPreviewWidth,
-  writePreviewWidth,
   applyPreviewWidth,
   previewWidthMessage,
   parsePreviewWidthMessage,
 } from "./preview-width";
 
-function memoryStorage(initial?: Record<string, string>) {
-  const store = new Map(Object.entries(initial || {}));
-  return {
-    getItem(key: string) {
-      return store.has(key) ? store.get(key)! : null;
-    },
-    setItem(key: string, value: string) {
-      store.set(key, String(value));
-    },
-    removeItem(key: string) {
-      store.delete(key);
-    },
-  };
-}
-
 describe("preview-width", () => {
-  it("constants", () => {
-    expect(STORAGE_KEY).toBe("mino-md-preview-width");
+  it("defaults and labels", () => {
     expect(DEFAULT_WIDTH).toBe("wide");
     expect(WIDTH_LABELS).toEqual({ standard: "标宽", wide: "较宽", full: "全宽" });
   });
@@ -58,49 +39,6 @@ describe("preview-width", () => {
     expect(isMarkdownPath("app.html")).toBe(false);
     expect(isMarkdownPath("note.md.html")).toBe(false);
     expect(isMarkdownPath("")).toBe(false);
-  });
-
-  it("readPreviewWidth reads and parses", () => {
-    const storage = memoryStorage({ "mino-md-preview-width": "full" });
-    expect(readPreviewWidth(storage)).toBe("full");
-  });
-
-  it("readPreviewWidth defaults when missing or storage throws", () => {
-    expect(readPreviewWidth(memoryStorage())).toBe("wide");
-    expect(
-      readPreviewWidth({
-        getItem() {
-          throw new Error("denied");
-        },
-        setItem() {},
-        removeItem() {},
-      }),
-    ).toBe("wide");
-  });
-
-  it("writePreviewWidth stores parsed mode", () => {
-    const storage = memoryStorage();
-    expect(writePreviewWidth(storage, "standard")).toBe("standard");
-    expect(storage.getItem("mino-md-preview-width")).toBe("standard");
-    expect(writePreviewWidth(storage, "nope")).toBe("wide");
-    expect(storage.getItem("mino-md-preview-width")).toBe("wide");
-  });
-
-  it("writePreviewWidth swallows setItem throw", () => {
-    expect(
-      writePreviewWidth(
-        {
-          getItem() {
-            return null;
-          },
-          setItem() {
-            throw new Error("quota");
-          },
-          removeItem() {},
-        },
-        "full",
-      ),
-    ).toBe("full");
   });
 
   it("applyPreviewWidth sets data-md-width", () => {

@@ -9,7 +9,6 @@ import {
 import {
   applyPreviewWidth,
   parsePreviewWidthMessage,
-  readPreviewWidth,
 } from "../lib/preview-width";
 import { ensureHeadingIds, type TocItem } from "../lib/toc";
 import { observeMermaidFences } from "./mermaid-viewport";
@@ -236,7 +235,7 @@ export function MarkdownViewer({ initialPath }: { initialPath: string }) {
   );
 
   useEffect(() => {
-    applyPreviewWidth(document.documentElement, readPreviewWidth(localStorage));
+    applyPreviewWidth(document.documentElement, "wide");
   }, []);
 
   useEffect(() => stopEnhance, [stopEnhance]);

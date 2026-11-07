@@ -499,4 +499,13 @@ describe("MarkdownViewer", () => {
     expect(view.container.querySelector("#content")?.textContent).toContain("NEW BODY");
     expect(view.container.querySelector("#content")?.textContent).not.toContain("OLD CODE");
   });
+
+  it("boots at wide and does not read localStorage", () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("skip load")));
+    const getItem = vi.fn(() => "full");
+    vi.stubGlobal("localStorage", { getItem, setItem: vi.fn(), removeItem: vi.fn() });
+    render(<MarkdownViewer initialPath="docs/a.md" />);
+    expect(document.documentElement.getAttribute("data-md-width")).toBe("wide");
+    expect(getItem).not.toHaveBeenCalled();
+  });
 });

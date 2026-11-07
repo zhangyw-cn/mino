@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   isMarkdownPath,
-  readPreviewWidth,
+  parsePreviewWidth,
   WIDTH_LABELS,
-  writePreviewWidth,
   previewWidthMessage,
   type PreviewWidth,
 } from "../../lib/preview-width";
@@ -13,6 +12,7 @@ const WIDTH_OPTIONS: PreviewWidth[] = ["standard", "wide", "full"];
 export type StatusBarProps = {
   currentPath: string;
   previewWidth: PreviewWidth;
+  widthError: string | null;
   onPreviewWidthChange: (width: PreviewWidth) => void;
   getPreviewWindow: () => Window | null;
 };
@@ -20,6 +20,7 @@ export type StatusBarProps = {
 export function StatusBar({
   currentPath,
   previewWidth,
+  widthError,
   onPreviewWidthChange,
   getPreviewWindow,
 }: StatusBarProps) {
@@ -42,7 +43,7 @@ export function StatusBar({
 
   const setPreviewWidth = useCallback(
     (mode: PreviewWidth) => {
-      const value = writePreviewWidth(localStorage, mode);
+      const value = parsePreviewWidth(mode);
       onPreviewWidthChange(value);
       postWidthToPreview(value);
       setMenuOpen(false);
@@ -82,6 +83,7 @@ export function StatusBar({
             className="mino-status-chip rounded px-1.5 py-0.5"
             aria-expanded={menuOpen}
             aria-haspopup="menu"
+            title={widthError ?? undefined}
             onClick={(event) => {
               event.stopPropagation();
               setMenuOpen((open) => !open);
@@ -131,8 +133,4 @@ export function StatusBar({
       ) : null}
     </footer>
   );
-}
-
-export function readInitialPreviewWidth(): PreviewWidth {
-  return readPreviewWidth(localStorage);
 }

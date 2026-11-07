@@ -1,6 +1,3 @@
-import type { StorageLike } from "./open-path";
-
-export const STORAGE_KEY = "mino-md-preview-width";
 export const DEFAULT_WIDTH = "wide";
 const WIDTHS: Record<PreviewWidth, true> = {
   standard: true,
@@ -21,29 +18,6 @@ export function parsePreviewWidth(value: unknown): PreviewWidth {
 
 export function isMarkdownPath(path: unknown): boolean {
   return /\.md$/i.test(String(path || ""));
-}
-
-export function readPreviewWidth(
-  storage: StorageLike | null | undefined,
-): PreviewWidth {
-  try {
-    return parsePreviewWidth(storage?.getItem(STORAGE_KEY));
-  } catch {
-    return DEFAULT_WIDTH;
-  }
-}
-
-export function writePreviewWidth(
-  storage: StorageLike | null | undefined,
-  mode: unknown,
-): PreviewWidth {
-  const value = parsePreviewWidth(mode);
-  try {
-    if (storage) storage.setItem(STORAGE_KEY, value);
-  } catch {
-    /* ignore quota / private mode */
-  }
-  return value;
 }
 
 export function applyPreviewWidth(

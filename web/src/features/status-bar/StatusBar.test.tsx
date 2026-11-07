@@ -10,44 +10,53 @@ afterEach(() => {
 });
 
 describe("StatusBar", () => {
-  it("writes width to localStorage and posts message shape", async () => {
+  it("posts the width message and does not touch localStorage", async () => {
     const user = userEvent.setup();
-    const storage = {
-      store: {} as Record<string, string>,
-      getItem(key: string) {
-        return this.store[key] ?? null;
-      },
-      setItem(key: string, value: string) {
-        this.store[key] = value;
-      },
-      removeItem(key: string) {
-        delete this.store[key];
-      },
-    };
-    vi.stubGlobal("localStorage", storage);
+    const getItem = vi.fn();
+    vi.stubGlobal("localStorage", {
+      getItem,
+      setItem: vi.fn(),
+      removeItem: vi.fn(),
+    });
 
     const postMessage = vi.fn();
-    const getPreviewWindow = () => ({ postMessage }) as unknown as Window;
-
     const onPreviewWidthChange = vi.fn();
     const view = render(
       <StatusBar
         currentPath="docs/sample.md"
         previewWidth="wide"
+        widthError="预览宽度未能写入配置"
         onPreviewWidthChange={onPreviewWidthChange}
-        getPreviewWindow={getPreviewWindow}
+        getPreviewWindow={() => ({ postMessage }) as unknown as Window}
       />,
     );
 
-    await user.click(within(view.container).getByRole("button", { name: "较宽" }));
+    const trigger = within(view.container).getByRole("button", { name: "较宽" });
+    expect(trigger.getAttribute("title")).toBe("预览宽度未能写入配置");
+    await user.click(trigger);
     await user.click(within(view.container).getByRole("menuitemradio", { name: "全宽" }));
 
-    expect(storage.store["mino-md-preview-width"]).toBe("full");
+    expect(getItem).not.toHaveBeenCalled();
     expect(onPreviewWidthChange).toHaveBeenCalledWith("full");
     expect(postMessage).toHaveBeenCalledWith(
       previewWidthMessage("full"),
       window.location.origin,
     );
+  });
+
+  it("omits the width title when there is no error", () => {
+    const view = render(
+      <StatusBar
+        currentPath="docs/sample.md"
+        previewWidth="wide"
+        widthError={null}
+        onPreviewWidthChange={() => {}}
+        getPreviewWindow={() => null}
+      />,
+    );
+    expect(
+      within(view.container).getByRole("button", { name: "较宽" }).getAttribute("title"),
+    ).toBeNull();
   });
 
   it("uses Dark Modern shell colors and forbids Default Dark+ blue", async () => {
@@ -56,6 +65,7 @@ describe("StatusBar", () => {
       <StatusBar
         currentPath="docs/sample.md"
         previewWidth="wide"
+        widthError={null}
         onPreviewWidthChange={() => {}}
         getPreviewWindow={() => null}
       />,
@@ -92,6 +102,7 @@ describe("StatusBar", () => {
       <StatusBar
         currentPath="apps/hello.html"
         previewWidth="wide"
+        widthError={null}
         onPreviewWidthChange={() => {}}
         getPreviewWindow={() => null}
       />,
@@ -108,6 +119,7 @@ describe("StatusBar", () => {
       <StatusBar
         currentPath="docs/sample.md"
         previewWidth="wide"
+        widthError={null}
         onPreviewWidthChange={() => {}}
         getPreviewWindow={() => null}
       />,

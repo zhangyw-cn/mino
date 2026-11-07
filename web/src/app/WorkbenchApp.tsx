@@ -7,19 +7,20 @@ import {
   type PreviewPaneHandle,
 } from "../features/preview/PreviewPane";
 import { QuickOpen, isQuickOpenHotkey } from "../features/quick-open/QuickOpen";
-import {
-  StatusBar,
-  readInitialPreviewWidth,
-} from "../features/status-bar/StatusBar";
+import { SettingsPane, type WorkspaceSave } from "../features/settings/SettingsPane";
+import { StatusBar } from "../features/status-bar/StatusBar";
 import { useWatchEvents } from "../features/watch/useWatchEvents";
 import {
   ancestorPaths,
   collectDirPaths,
+  fetchConfig,
   fetchMeta,
   fetchTree,
   flattenFiles,
+  patchConfig,
   pruneExpandedPaths,
   type TreeNode,
+  type WorkspaceConfig,
 } from "../lib/api";
 import {
   clearOpenPath,
@@ -64,9 +65,12 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
   const [recents, setRecents] = useState<string[]>([]);
   const [quickOpenOpen, setQuickOpenOpen] = useState(false);
   const [quickOpenFocusToken, setQuickOpenFocusToken] = useState(0);
-  const [previewWidth, setPreviewWidth] = useState<PreviewWidth>(() =>
-    readInitialPreviewWidth(),
-  );
+  const [previewWidth, setPreviewWidth] = useState<PreviewWidth>("wide");
+  const [widthError, setWidthError] = useState<string | null>(null);
+  const [workspace, setWorkspace] = useState<WorkspaceConfig | null>(null);
+  const [configError, setConfigError] = useState<string | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const widthRequest = useRef(0);
   const [openSignal, setOpenSignal] = useState<PreviewOpenSignal>(() => ({
     path: "",
     force: false,
@@ -145,6 +149,42 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
     return () => controller.abort();
   }, []);
 
+  const loadConfig = useCallback(async () => {
+    try {
+      const cfg = await fetchConfig();
+      setWorkspace(cfg);
+      setPreviewWidth(cfg.previewWidth);
+      setConfigError(null);
+    } catch (error) {
+      setConfigError(error instanceof Error ? error.message : "无法读取配置");
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadConfig();
+  }, [loadConfig]);
+
+  const changePreviewWidth = useCallback((next: PreviewWidth) => {
+    setPreviewWidth(next);
+    const request = ++widthRequest.current;
+    void patchConfig({ previewWidth: next })
+      .then((cfg) => {
+        if (widthRequest.current !== request) return;
+        setWidthError(null);
+        setWorkspace((prev) => prev ?? cfg);
+      })
+      .catch(() => {
+        if (widthRequest.current !== request) return;
+        setWidthError("预览宽度未能写入配置");
+      });
+  }, []);
+
+  const saveWorkspace = useCallback(async (body: WorkspaceSave) => {
+    const cfg = await patchConfig(body);
+    setWorkspace(cfg);
+    setPreviewWidth(cfg.previewWidth);
+  }, []);
+
   const openQuickOpen = useCallback(() => {
     setQuickOpenOpen(true);
     setQuickOpenFocusToken((token) => token + 1);
@@ -165,6 +205,17 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
     document.addEventListener("keydown", onKeyDown, true);
     return () => document.removeEventListener("keydown", onKeyDown, true);
   }, [openQuickOpen]);
+
+  useEffect(() => {
+    if (!settingsOpen) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== "Escape" || quickOpenOpen) return;
+      event.preventDefault();
+      setSettingsOpen(false);
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [settingsOpen, quickOpenOpen]);
 
   const clearPreview = useCallback(() => {
     setSelectedPath("");
@@ -335,37 +386,41 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
         </nav>
 
         <aside
-          className={`overflow-hidden border-r border-split bg-subtle ${
+          className={`flex h-full min-h-0 flex-col overflow-hidden border-r border-split bg-subtle ${
             sidebarCollapsed ? "invisible w-0 border-r-0 p-0" : "min-w-0"
           }`}
           aria-label="Explorer"
           aria-hidden={sidebarCollapsed}
           inert={sidebarCollapsed}
         >
-          <div className="flex h-header items-center justify-between px-2 text-caption font-semibold uppercase tracking-[0.04em] text-muted">
-            <span>Explorer</span>
+          <div className="flex h-header shrink-0 items-center justify-between px-2 text-caption font-semibold uppercase tracking-[0.04em] text-muted">
+            <span>{settingsOpen ? "设置" : "Explorer"}</span>
             <div className="flex items-center">
-              <button
-                type="button"
-                className="mino-icon-button grid size-6 place-items-center rounded-icon text-fg"
-                aria-label="Expand all"
-                title="Expand all"
-                disabled={expandAllDisabled}
-                onClick={expandAll}
-              >
-                <Icon name="expand-all" size={16} />
-              </button>
-              <button
-                type="button"
-                className="mino-icon-button grid size-6 place-items-center rounded-icon text-fg"
-                aria-label="Collapse all"
-                title="Collapse all"
-                disabled={collapseAllDisabled}
-                onClick={collapseAll}
-              >
-                <Icon name="collapse-all" size={16} />
-              </button>
-              <span className="mx-0.5 h-4 w-px bg-split" aria-hidden />
+              {settingsOpen ? null : (
+                <>
+                  <button
+                    type="button"
+                    className="mino-icon-button grid size-6 place-items-center rounded-icon text-fg"
+                    aria-label="Expand all"
+                    title="Expand all"
+                    disabled={expandAllDisabled}
+                    onClick={expandAll}
+                  >
+                    <Icon name="expand-all" size={16} />
+                  </button>
+                  <button
+                    type="button"
+                    className="mino-icon-button grid size-6 place-items-center rounded-icon text-fg"
+                    aria-label="Collapse all"
+                    title="Collapse all"
+                    disabled={collapseAllDisabled}
+                    onClick={collapseAll}
+                  >
+                    <Icon name="collapse-all" size={16} />
+                  </button>
+                  <span className="mx-0.5 h-4 w-px bg-split" aria-hidden />
+                </>
+              )}
               <button
                 type="button"
                 className="mino-icon-button grid size-6 place-items-center rounded-icon text-fg"
@@ -377,16 +432,38 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
               </button>
             </div>
           </div>
-          <nav className="overflow-y-auto pb-4" aria-label="File tree">
-            <ExplorerTree
-              root={treeRoot}
-              expandedPaths={expandedPaths}
-              selectedPath={selectedPath}
-              onToggleExpand={toggleExpand}
-              onOpenPath={handleOpenPath}
-              statusMessage={treeStatus}
-            />
-          </nav>
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            {settingsOpen ? (
+              <SettingsPane
+                previewWidth={previewWidth}
+                onPreviewWidthChange={changePreviewWidth}
+                widthError={widthError}
+                workspace={workspace}
+                loadError={configError}
+                onRetry={() => void loadConfig()}
+                onSave={saveWorkspace}
+              />
+            ) : (
+              <nav className="pb-4" aria-label="File tree">
+                <ExplorerTree
+                  root={treeRoot}
+                  expandedPaths={expandedPaths}
+                  selectedPath={selectedPath}
+                  onToggleExpand={toggleExpand}
+                  onOpenPath={handleOpenPath}
+                  statusMessage={treeStatus}
+                />
+              </nav>
+            )}
+          </div>
+          <button
+            type="button"
+            className="mino-chrome-button flex h-header shrink-0 items-center border-t border-split px-3 text-ui text-fg"
+            aria-pressed={settingsOpen}
+            onClick={() => setSettingsOpen((open) => !open)}
+          >
+            设置
+          </button>
         </aside>
 
         <section className="flex min-w-0 flex-col bg-canvas">
@@ -417,7 +494,8 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
       <StatusBar
         currentPath={selectedPath}
         previewWidth={previewWidth}
-        onPreviewWidthChange={setPreviewWidth}
+        widthError={widthError}
+        onPreviewWidthChange={changePreviewWidth}
         getPreviewWindow={getPreviewWindow}
       />
     </div>
