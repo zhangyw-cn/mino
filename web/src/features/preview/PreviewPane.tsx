@@ -287,10 +287,10 @@ export const PreviewPane = forwardRef<PreviewPaneHandle, PreviewPaneProps>(
     return (
       <>
         {showEmpty ? (
-          <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center text-[#6e6e6e]">
+          <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center text-muted">
             <Icon name="empty" size={34} />
-            <strong className="text-[#cccccc]">No preview selected</strong>
-            <span className="max-w-sm text-[13px]">
+            <strong className="text-fg">No preview selected</strong>
+            <span className="max-w-sm text-body">
               Choose an HTML or Markdown file from the sidebar.
             </span>
           </div>

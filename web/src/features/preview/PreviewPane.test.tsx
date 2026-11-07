@@ -19,7 +19,11 @@ describe("PreviewPane", () => {
     const view = render(
       <PreviewPane openSignal={signal} previewWidth="wide" />,
     );
-    expect(view.getByText("No preview selected")).toBeTruthy();
+    const title = view.getByText("No preview selected");
+    expect(title.className).toContain("text-fg");
+    expect(view.getByText("Choose an HTML or Markdown file from the sidebar.").className).toContain(
+      "text-body",
+    );
   });
 
   it("binds Quick Open hotkeys on same-origin iframe load", async () => {

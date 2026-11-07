@@ -74,7 +74,7 @@ export function StatusBar({
   }, [showWidth]);
 
   return (
-    <footer className="flex h-[22px] shrink-0 items-center justify-end gap-2 border-t border-[#2b2b2b] bg-[#181818] px-2 text-[12px] text-[#cccccc]">
+    <footer className="flex h-status shrink-0 items-center justify-end gap-2 border-t border-split bg-canvas px-2 text-ui text-fg">
       {showWidth ? (
         <div ref={wrapRef} className="relative">
           <button
@@ -92,7 +92,7 @@ export function StatusBar({
           {menuOpen ? (
             <ul
               role="menu"
-              className="absolute bottom-full right-0 mb-1 min-w-[88px] rounded border border-[#2b2b2b] bg-[#252526] py-1 text-[#cccccc] shadow-lg"
+              className="absolute bottom-full right-0 mb-1 min-w-[88px] rounded-control border border-split bg-overlay py-1 text-fg shadow-overlay"
             >
               {WIDTH_OPTIONS.map((mode) => {
                 const checked = mode === previewWidth;
@@ -104,8 +104,8 @@ export function StatusBar({
                       aria-checked={checked}
                       data-md-width={mode}
                       className={
-                        "mino-list-row block w-full py-1 text-left " +
-                        (checked ? "pl-7 pr-3 relative" : "px-3")
+                        "mino-list-row block h-row w-full text-left text-body " +
+                        (checked ? "relative pl-7 pr-3" : "px-3")
                       }
                       onClick={(event) => {
                         event.preventDefault();
@@ -115,7 +115,7 @@ export function StatusBar({
                       {checked ? (
                         <span
                           aria-hidden="true"
-                          className="absolute left-2 top-1/2 -translate-y-1/2 text-[11px] text-[#cccccc]"
+                          className="absolute left-2 top-1/2 -translate-y-1/2 text-caption text-fg"
                         >
                           ✓
                         </span>

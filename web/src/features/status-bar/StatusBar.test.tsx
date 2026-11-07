@@ -63,11 +63,11 @@ describe("StatusBar", () => {
     const footer = view.container.querySelector("footer");
     expect(footer).toBeTruthy();
     const cls = footer!.className;
-    expect(cls).toContain("bg-[#181818]");
-    expect(cls).toContain("text-[#cccccc]");
+    expect(cls).toContain("bg-canvas");
+    expect(cls).toContain("text-fg");
     expect(cls).toContain("border-t");
-    expect(cls).toContain("border-[#2b2b2b]");
-    expect(cls).toContain("h-[22px]");
+    expect(cls).toContain("border-split");
+    expect(cls).toContain("h-status");
     expect(cls.toLowerCase()).not.toContain("007acc");
     expect(cls).not.toContain("text-white");
 
@@ -77,10 +77,13 @@ describe("StatusBar", () => {
 
     await user.click(trigger);
     const menu = within(view.container).getByRole("menu");
-    expect(menu.className).toContain("bg-[#252526]");
-    expect(menu.className).toContain("text-[#cccccc]");
+    expect(menu.className).toContain("bg-overlay");
+    expect(menu.className).toContain("text-fg");
+    expect(menu.className).toContain("rounded-control");
+    expect(menu.className).toContain("shadow-overlay");
     const item = within(view.container).getByRole("menuitemradio", { name: "标宽" });
     expect(item.className).toContain("mino-list-row");
+    expect(item.className).toContain("h-row");
     expect(item.className).not.toContain("hover:bg-[#2a2d2e]");
   });
 
@@ -95,7 +98,7 @@ describe("StatusBar", () => {
     );
     const footer = view.container.querySelector("footer");
     expect(footer).toBeTruthy();
-    expect(footer!.className).toContain("h-[22px]");
+    expect(footer!.className).toContain("h-status");
     expect(within(view.container).queryByRole("button", { name: "较宽" })).toBeNull();
   });
 
