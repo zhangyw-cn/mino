@@ -5,8 +5,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 
 	"github.com/BurntSushi/toml"
+	"github.com/bmatcuk/doublestar/v4"
 )
 
 type Config struct {
@@ -15,6 +18,122 @@ type Config struct {
 	Host         string   `toml:"host"`
 	Ignore       []string `toml:"ignore"`
 	PreviewWidth string   `toml:"preview_width"`
+}
+
+type Patch struct {
+	Name         *string
+	Port         *int
+	Host         *string
+	Ignore       *[]string
+	PreviewWidth *string
+}
+
+type Error struct {
+	Status  int
+	Message string
+}
+
+func (e *Error) Error() string {
+	if e == nil {
+		return ""
+	}
+	return e.Message
+}
+
+func fieldError(message string) error {
+	return &Error{Status: 400, Message: message}
+}
+
+var applyMu sync.Mutex
+
+func Apply(root string, patch Patch) (Config, error) {
+	applyMu.Lock()
+	defer applyMu.Unlock()
+
+	if patch.Name == nil && patch.Port == nil && patch.Host == nil && patch.Ignore == nil && patch.PreviewWidth == nil {
+		return Config{}, fieldError("没有要保存的字段")
+	}
+	cfg, err := Load(root)
+	if err != nil {
+		return Config{}, &Error{Status: 500, Message: "无法读取配置"}
+	}
+	if patch.Name != nil {
+		name := strings.TrimSpace(*patch.Name)
+		if name == "" {
+			return Config{}, fieldError("名称不能为空")
+		}
+		cfg.Name = name
+	}
+	if patch.Port != nil {
+		if *patch.Port < 0 || *patch.Port > 65535 {
+			return Config{}, fieldError("端口须为 0 到 65535 的整数")
+		}
+		cfg.Port = *patch.Port
+	}
+	if patch.Host != nil {
+		host := strings.TrimSpace(*patch.Host)
+		if host == "" {
+			return Config{}, fieldError("监听地址不能为空")
+		}
+		cfg.Host = host
+	}
+	if patch.Ignore != nil {
+		cleaned := make([]string, 0, len(*patch.Ignore))
+		for _, line := range *patch.Ignore {
+			pattern := strings.TrimSpace(line)
+			if pattern == "" {
+				continue
+			}
+			if !doublestar.ValidatePattern(pattern) {
+				return Config{}, fieldError(fmt.Sprintf("第 %d 条不是合法的 glob：%s", len(cleaned)+1, pattern))
+			}
+			cleaned = append(cleaned, pattern)
+		}
+		cfg.Ignore = cleaned
+	}
+	if patch.PreviewWidth != nil {
+		switch *patch.PreviewWidth {
+		case "standard", "wide", "full":
+			cfg.PreviewWidth = *patch.PreviewWidth
+		default:
+			return Config{}, fieldError("预览宽度无效")
+		}
+	}
+	if err := save(root, cfg); err != nil {
+		return Config{}, &Error{Status: 500, Message: "无法写入配置"}
+	}
+	return cfg, nil
+}
+
+func save(root string, cfg Config) error {
+	dir := filepath.Join(root, ".mino")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	var buf bytes.Buffer
+	if err := toml.NewEncoder(&buf).Encode(cfg); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, ".config-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	if _, err := tmp.Write(buf.Bytes()); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpName)
+		return err
+	}
+	final := filepath.Join(dir, "config.toml")
+	if err := os.Rename(tmpName, final); err != nil {
+		_ = os.Remove(tmpName)
+		return err
+	}
+	return nil
 }
 
 func defaultConfig(root string) Config {
@@ -32,14 +151,7 @@ func Load(root string) (Config, error) {
 	path := filepath.Join(dir, "config.toml")
 	if _, err := os.Stat(path); os.IsNotExist(err) {
 		cfg := defaultConfig(root)
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return Config{}, err
-		}
-		var buf bytes.Buffer
-		if err := toml.NewEncoder(&buf).Encode(cfg); err != nil {
-			return Config{}, err
-		}
-		if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
+		if err := save(root, cfg); err != nil {
 			return Config{}, err
 		}
 		return cfg, nil
