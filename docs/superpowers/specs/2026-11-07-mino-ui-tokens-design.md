@@ -1,7 +1,7 @@
 # Compact UI Tokens
 
 **Date:** 2026-11-07  
-**Status:** Pending spec review  
+**Status:** Approved for planning  
 **Scope:** Visual language for every Mino-owned surface, applied to the current workbench and Markdown viewer, and required for later UI  
 **Approach:** Semantic CSS tokens plus the existing interaction classes. Dark is the live theme. Light values are defined and unused.
 
@@ -64,7 +64,12 @@ Hover and match are mixed per theme. Every other color is a literal on both them
 | `--mino-banner-fg` | `#e3b341` | `#9a6700` | Banner text |
 | `--mino-banner-border` | `#9e6a03` | `#d4a72c` | Banner border |
 | `--mino-scrim` | `rgb(0 0 0 / 25%)` | `rgb(31 35 40 / 20%)` | Quick Open backdrop |
+| `--mino-scrim-strong` | `rgb(0 0 0 / 72%)` | `rgb(31 35 40 / 48%)` | Mermaid fullscreen dimmer. Dark keeps today’s 72% black. |
 | `--mino-shadow-overlay` | `0 8px 24px rgb(1 4 9 / 40%)` | `0 8px 24px rgb(31 35 40 / 12%)` | Quick Open and menus |
+| `--mino-icon-folder` | `#dcb67a` | `#dcb67a` | Folder icon fill. Same hue on both themes. |
+| `--mino-icon-file` | `#6e6e6e` | `#6e6e6e` | Generic file icon fill |
+| `--mino-icon-html` | `#e36e6e` | `#e36e6e` | HTML file icon fill |
+| `--mino-icon-md` | `#519aba` | `#519aba` | Markdown file icon fill |
 
 The status chip uses `--mino-bg-hover`. It no longer uses a separate white 15% wash. Selected row text stays `--mino-fg`, not white.
 
@@ -109,7 +114,7 @@ Page background, title bar, activity bar, and status bar use canvas. The page mi
 | Breadcrumb | 28px, UI size, subtle background. Empty copy stays “No file selected” in muted text. |
 | Status bar | 22px, UI size, canvas. Width menu uses overlay, control radius, and 22px rows. |
 | Banner | One line under the title bar. Banner tokens. Copy stays “Live reload unavailable — refresh manually”. |
-| Empty preview | Existing copy. Primary line uses `--mino-fg`, supporting line uses muted. |
+| Empty preview | Existing copy. Primary line uses `--mino-fg`, supporting line uses muted. The pane behind the iframe uses canvas. The iframe element keeps `bg-white`, so a user document that does not set its own background stays white. |
 
 ## Quick Open
 
@@ -177,6 +182,7 @@ No Go, API, catalog, or watcher changes. Rebuilding the UI refreshes the committ
 | `web/src/features/status-bar/StatusBar.tsx` | Token utilities |
 | `web/src/features/preview/PreviewPane.tsx` | Empty-state colors |
 | `web/src/md/viewer.css` | Prose, outline, and Mermaid chrome via tokens |
+| `web/src/components/Icon.tsx` | File-type fills read the icon tokens |
 | Matching `*.test.tsx` files | Assertions above |
 
 ## Success criteria
