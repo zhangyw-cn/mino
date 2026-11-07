@@ -142,4 +142,27 @@ describe("QuickOpen", () => {
     );
     expect(document.activeElement).toBe(input);
   });
+
+  it("uses overlay tokens and a match wash", async () => {
+    const user = userEvent.setup();
+    const view = render(
+      <QuickOpen
+        open
+        fileIndex={fileIndex}
+        recents={[]}
+        onClose={() => {}}
+        onOpen={() => {}}
+      />,
+    );
+    const dialog = view.getByRole("dialog", { name: "Quick Open" });
+    expect(dialog.className).toContain("bg-overlay");
+    expect(dialog.className).toContain("rounded-control");
+    expect(dialog.className).toContain("shadow-overlay");
+    expect(dialog.className).toContain("top-[var(--mino-height-titlebar)]");
+    await user.type(view.getByRole("combobox"), "sample");
+    const mark = view.container.querySelector("mark");
+    expect(mark).toBeTruthy();
+    expect(mark!.className).toContain("bg-match");
+    expect(mark!.className).toContain("text-inherit");
+  });
 });

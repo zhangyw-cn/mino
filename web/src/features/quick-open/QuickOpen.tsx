@@ -46,7 +46,7 @@ function HighlightedText({
       let j = i + 1;
       while (j < text.length && local.has(j)) j += 1;
       nodes.push(
-        <mark key={`${i}-m`} className="rounded-sm bg-[#04395e] text-inherit">
+        <mark key={`${i}-m`} className="rounded-sm bg-match text-inherit">
           {text.slice(i, j)}
         </mark>,
       );
@@ -154,7 +154,7 @@ export function QuickOpen({
   return (
     <>
       <div
-        className="fixed inset-0 z-40 bg-black/25"
+        className="fixed inset-0 z-40 bg-[var(--mino-scrim)]"
         aria-hidden
         onPointerDown={(event) => {
           event.stopPropagation();
@@ -164,10 +164,10 @@ export function QuickOpen({
       <div
         role="dialog"
         aria-label="Quick Open"
-        className="fixed left-1/2 top-[35px] z-50 w-[min(600px,70vw)] -translate-x-1/2 overflow-hidden rounded-md border border-[#3c3c3c] bg-[#252526] shadow-lg"
+        className="fixed left-1/2 top-[var(--mino-height-titlebar)] z-50 w-[min(600px,70vw)] -translate-x-1/2 overflow-hidden rounded-control border border-line bg-overlay shadow-overlay"
       >
-        <label className="flex items-center gap-2 border-b border-[#2b2b2b] px-3 py-2">
-          <Icon name="search" size={14} className="text-[#6e6e6e]" />
+        <label className="flex h-titlebar items-center gap-2 border-b border-split px-3">
+          <Icon name="search" size={14} className="text-muted" />
           <input
             ref={inputRef}
             type="search"
@@ -180,7 +180,7 @@ export function QuickOpen({
             aria-activedescendant={
               activeIndex >= 0 && visibleRows ? `${listId}-item-${activeIndex}` : undefined
             }
-            className="min-w-0 flex-1 bg-transparent text-[13px] text-[#cccccc] outline-none placeholder:text-[#6e6e6e]"
+            className="min-w-0 flex-1 bg-transparent text-body text-fg outline-none placeholder:text-muted"
             value={query}
             onChange={(event) => {
               setQuery(event.target.value);
@@ -204,7 +204,7 @@ export function QuickOpen({
         </label>
         <ul id={listId} role="listbox" className="max-h-[min(420px,50vh)] overflow-y-auto py-1">
           {!visibleRows ? (
-            <li className="px-3 py-2 text-[13px] text-[#6e6e6e]" role="presentation">
+            <li className="px-3 py-2 text-body text-muted" role="presentation">
               {emptyMessage}
             </li>
           ) : (
@@ -221,8 +221,8 @@ export function QuickOpen({
                     role="option"
                     aria-selected={isActive}
                     tabIndex={-1}
-                    className={`mino-list-row flex w-full items-center gap-2 px-3 py-1.5 text-left text-[13px] ${
-                      isActive ? "mino-selected" : "text-[#cccccc]"
+                    className={`mino-list-row flex h-row-lg w-full items-center gap-2 px-3 text-left text-body text-fg ${
+                      isActive ? "mino-selected" : ""
                     }`}
                     onMouseEnter={() => setActiveIndex(index)}
                     onMouseDown={(event) => event.preventDefault()}
@@ -233,7 +233,7 @@ export function QuickOpen({
                       <HighlightedText text={base} matches={row.matches} offset={baseOffset} />
                     </span>
                     {parent ? (
-                      <span className="ml-auto min-w-0 truncate text-[12px] text-[#6e6e6e]">
+                      <span className="ml-auto min-w-0 truncate text-ui text-muted">
                         <HighlightedText text={parent} matches={row.matches} offset={0} />
                       </span>
                     ) : null}
