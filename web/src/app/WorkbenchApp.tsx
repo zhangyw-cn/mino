@@ -256,8 +256,8 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
   );
 
   const gridCols = sidebarCollapsed
-    ? "grid-cols-[48px_0px_1fr]"
-    : "grid-cols-[48px_min(280px,32vw)_1fr]";
+    ? "grid-cols-[var(--mino-height-activity)_0px_1fr]"
+    : "grid-cols-[var(--mino-height-activity)_min(var(--mino-sidebar-width),32vw)_1fr]";
 
   const dirPaths = collectDirPaths(treeRoot);
   const expandAllDisabled =
@@ -270,11 +270,11 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
     !dirPaths.some((path) => expandedPaths.has(path));
 
   return (
-    <div className="flex min-h-screen min-w-[680px] flex-col bg-[#181818] text-[#cccccc]">
-      <header className="relative z-10 grid h-[35px] shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-4 border-b border-[#2b2b2b] px-3">
+    <div className="flex min-h-screen min-w-[680px] flex-col bg-canvas font-sans text-fg">
+      <header className="relative z-10 grid h-titlebar shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-4 border-b border-split bg-canvas px-3">
         <div className="flex min-w-0 items-center gap-2 justify-self-start">
           <span
-            className="grid h-[22px] w-[22px] place-items-center rounded border border-[#3c3c3c] font-mono text-[11px] font-bold"
+            className="grid size-4 place-items-center rounded-icon border border-line font-mono text-caption font-bold text-fg"
             aria-hidden
           >
             M
@@ -288,11 +288,11 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
             title={workspaceName}
             aria-haspopup="dialog"
             aria-expanded={quickOpenOpen}
-            className="mino-chrome-button relative h-6 w-full overflow-hidden rounded-[5px] border border-[#3c3c3c] bg-[#252526] px-6 text-center text-[13px] leading-[22px] text-[#cccccc]"
+            className="mino-chrome-button relative flex h-control w-full items-center justify-center overflow-hidden rounded-control border border-line bg-canvas px-6 text-center text-ui text-fg"
             onClick={openQuickOpen}
           >
             <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2">
-              <Icon name="search" size={14} className="text-[#6e6e6e]" />
+              <Icon name="search" size={14} className="text-muted" />
             </span>
             <span className="block truncate">{workspaceName}</span>
           </button>
@@ -309,7 +309,7 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
 
       {!watchEnabled ? (
         <div
-          className="border-b border-[#8a7326] bg-[#5c4b1f] px-3 py-1.5 text-center text-[12px] text-[#f5e6a8]"
+          className="border-b border-banner-line bg-banner px-3 py-1 text-center text-ui text-banner-fg"
           role="status"
         >
           Live reload unavailable — refresh manually
@@ -317,37 +317,37 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
       ) : null}
 
       <main className={`grid min-h-0 flex-1 ${gridCols}`}>
-        <nav className="flex flex-col border-r border-[#2b2b2b] bg-[#181818]" aria-label="Activity">
+        <nav className="flex w-activity flex-col border-r border-split bg-canvas" aria-label="Activity">
           <button
             type="button"
-            className={`mino-icon-button grid h-12 w-12 place-items-center border-l-2 ${
+            className={`mino-icon-button grid h-activity w-activity place-items-center border-l-2 ${
               sidebarCollapsed
-                ? "border-transparent text-[#6e6e6e] hover:text-[#cccccc]"
-                : "border-[#0078d4] bg-[#2a2d2e] text-white"
+                ? "border-transparent text-muted"
+                : "border-accent text-strong"
             }`}
             aria-label="Explorer"
             aria-expanded={!sidebarCollapsed}
             title="Explorer"
             onClick={toggleSidebar}
           >
-            <Icon name="explorer" size={24} />
+            <Icon name="explorer" size={20} />
           </button>
         </nav>
 
         <aside
-          className={`overflow-hidden border-r border-[#2b2b2b] bg-[#1f1f1f] ${
+          className={`overflow-hidden border-r border-split bg-subtle ${
             sidebarCollapsed ? "invisible w-0 border-r-0 p-0" : "min-w-0"
           }`}
           aria-label="Explorer"
           aria-hidden={sidebarCollapsed}
           inert={sidebarCollapsed}
         >
-          <div className="flex h-9 items-center justify-between px-3 text-[11px] font-semibold uppercase tracking-wide text-[#cccccc]">
+          <div className="flex h-header items-center justify-between px-2 text-caption font-semibold uppercase tracking-[0.04em] text-muted">
             <span>Explorer</span>
             <div className="flex items-center">
               <button
                 type="button"
-                className="mino-icon-button grid h-6 w-6 place-items-center rounded text-[#cccccc]"
+                className="mino-icon-button grid size-6 place-items-center rounded-icon text-fg"
                 aria-label="Expand all"
                 title="Expand all"
                 disabled={expandAllDisabled}
@@ -357,7 +357,7 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
               </button>
               <button
                 type="button"
-                className="mino-icon-button grid h-6 w-6 place-items-center rounded text-[#cccccc]"
+                className="mino-icon-button grid size-6 place-items-center rounded-icon text-fg"
                 aria-label="Collapse all"
                 title="Collapse all"
                 disabled={collapseAllDisabled}
@@ -365,10 +365,10 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
               >
                 <Icon name="collapse-all" size={16} />
               </button>
-              <span className="mx-0.5 h-4 w-px bg-[#2b2b2b]" aria-hidden />
+              <span className="mx-0.5 h-4 w-px bg-split" aria-hidden />
               <button
                 type="button"
-                className="mino-icon-button grid h-6 w-6 place-items-center rounded text-[#cccccc]"
+                className="mino-icon-button grid size-6 place-items-center rounded-icon text-fg"
                 aria-label="Collapse explorer"
                 title="Collapse explorer"
                 onClick={collapseSidebar}
@@ -389,18 +389,18 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
           </nav>
         </aside>
 
-        <section className="flex min-w-0 flex-col bg-[#1e1e1e]">
-          <div className="flex h-9 shrink-0 items-center border-b border-[#2b2b2b] px-3 text-[13px]">
+        <section className="flex min-w-0 flex-col bg-canvas">
+          <div className="flex h-header shrink-0 items-center border-b border-split bg-subtle px-2 text-ui text-fg">
             {selectedPath ? (
               <span className="flex min-w-0 items-center gap-2 truncate">
                 <Icon name={fileIconName(selectedPath)} size={16} />
                 {selectedPath.split("/").join(" / ")}
               </span>
             ) : (
-              <span className="text-[#6e6e6e]">No file selected</span>
+              <span className="text-muted">No file selected</span>
             )}
           </div>
-          <div className="flex min-h-0 flex-1 flex-col bg-[#1e1e1e]">
+          <div className="flex min-h-0 flex-1 flex-col bg-canvas">
             <PreviewPane
               ref={previewRef}
               openSignal={openSignal}
