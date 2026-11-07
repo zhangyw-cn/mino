@@ -3,6 +3,7 @@ package config_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/zhangyw-cn/mino/internal/config"
@@ -73,5 +74,62 @@ func TestLoadCorruptConfigFails(t *testing.T) {
 	_, err := config.Load(root)
 	if err == nil {
 		t.Fatal("expected error")
+	}
+}
+
+func TestLoadPreviewWidth(t *testing.T) {
+	root := t.TempDir()
+	cfg, err := config.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.PreviewWidth != "wide" {
+		t.Fatalf("default preview width: got %q", cfg.PreviewWidth)
+	}
+	path := filepath.Join(root, ".mino", "config.toml")
+	created, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(created), `preview_width = "wide"`) {
+		t.Fatalf("created file missing preview_width: %s", created)
+	}
+
+	narrow := "name = \"demo\"\nport = 1\nhost = \"127.0.0.1\"\npreview_width = \"narrow\"\n"
+	if err := os.WriteFile(path, []byte(narrow), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = config.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.PreviewWidth != "wide" {
+		t.Fatalf("invalid preview width: got %q", cfg.PreviewWidth)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != narrow {
+		t.Fatalf("Load rewrote an invalid preview width:\n%s", after)
+	}
+
+	missing := "name = \"demo\"\nport = 1\nhost = \"127.0.0.1\"\n"
+	if err := os.WriteFile(path, []byte(missing), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = config.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.PreviewWidth != "wide" {
+		t.Fatalf("missing preview width: got %q", cfg.PreviewWidth)
+	}
+	after, err = os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != missing {
+		t.Fatalf("Load rewrote a file that omitted preview_width:\n%s", after)
 	}
 }

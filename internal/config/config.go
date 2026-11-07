@@ -10,18 +10,20 @@ import (
 )
 
 type Config struct {
-	Name   string   `toml:"name"`
-	Port   int      `toml:"port"`
-	Host   string   `toml:"host"`
-	Ignore []string `toml:"ignore"`
+	Name         string   `toml:"name"`
+	Port         int      `toml:"port"`
+	Host         string   `toml:"host"`
+	Ignore       []string `toml:"ignore"`
+	PreviewWidth string   `toml:"preview_width"`
 }
 
 func defaultConfig(root string) Config {
 	return Config{
-		Name:   filepath.Base(root),
-		Port:   0,
-		Host:   "127.0.0.1",
-		Ignore: nil,
+		Name:         filepath.Base(root),
+		Port:         0,
+		Host:         "127.0.0.1",
+		Ignore:       nil,
+		PreviewWidth: "wide",
 	}
 }
 
@@ -56,6 +58,11 @@ func Load(root string) (Config, error) {
 	}
 	if cfg.Name == "" {
 		cfg.Name = filepath.Base(root)
+	}
+	switch cfg.PreviewWidth {
+	case "standard", "wide", "full":
+	default:
+		cfg.PreviewWidth = "wide"
 	}
 	return cfg, nil
 }
