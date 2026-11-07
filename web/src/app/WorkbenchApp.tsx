@@ -209,6 +209,7 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
   useEffect(() => {
     if (!settingsOpen) return;
     function onKeyDown(event: KeyboardEvent) {
+      if (event.defaultPrevented) return;
       if (event.key !== "Escape" || quickOpenOpen) return;
       event.preventDefault();
       setSettingsOpen(false);

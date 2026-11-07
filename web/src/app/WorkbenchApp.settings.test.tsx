@@ -124,6 +124,37 @@ describe("Workbench settings", () => {
     expect(view.getByRole("button", { name: "docs" })).toBeTruthy();
   });
 
+  it("closes only the width menu on the first Escape", async () => {
+    const user = userEvent.setup();
+    stubApis();
+    const view = render(<WorkbenchApp />);
+    const settings = view.getByRole("button", { name: "设置" });
+    await user.click(settings);
+    const name = await view.findByRole("textbox", { name: "名称" });
+    await user.clear(name);
+    await user.type(name, "unsaved");
+
+    await user.click(view.getByRole("button", { name: "demo" }));
+    await user.type(view.getByRole("combobox"), "sample");
+    await user.click(await view.findByRole("option"));
+    expect(view.queryByRole("dialog")).toBeNull();
+
+    const width = await view.findByRole("button", { name: "全宽" });
+    await user.click(width);
+    expect(width).toHaveAttribute("aria-expanded", "true");
+
+    await user.keyboard("{Escape}");
+    expect(width).toHaveAttribute("aria-expanded", "false");
+    expect(view.getByRole("textbox", { name: "名称" })).toHaveValue("unsaved");
+    expect(settings).toHaveAttribute("aria-pressed", "true");
+
+    await user.keyboard("{Escape}");
+    expect(view.queryByRole("textbox", { name: "名称" })).toBeNull();
+    expect(settings).toHaveAttribute("aria-pressed", "false");
+    await user.click(settings);
+    expect(await view.findByRole("textbox", { name: "名称" })).toHaveValue("notes");
+  });
+
   it("keeps the draft while the sidebar is collapsed", async () => {
     const user = userEvent.setup();
     stubApis();
