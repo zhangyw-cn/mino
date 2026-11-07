@@ -24,11 +24,11 @@ const ICON_PATHS: Record<string, string> = {
 };
 
 const ICON_FILLS: Record<string, string> = {
-  folder: "#dcb67a",
-  "folder-open": "#dcb67a",
-  file: "#6e6e6e",
-  "file-html": "#e36e6e",
-  "file-md": "#519aba",
+  folder: "var(--mino-icon-folder)",
+  "folder-open": "var(--mino-icon-folder)",
+  file: "var(--mino-icon-file)",
+  "file-html": "var(--mino-icon-html)",
+  "file-md": "var(--mino-icon-md)",
 };
 
 export type IconName = keyof typeof ICON_PATHS;
