@@ -29,7 +29,7 @@ function TreeLines({
       segments.push(
         <span
           key={`a-${i}`}
-          className="absolute inset-y-0 w-px bg-[#373737]"
+          className="absolute inset-y-0 w-px bg-split"
           style={{ left: 16 + i * 16 }}
         />,
       );
@@ -41,14 +41,14 @@ function TreeLines({
     segments.push(
       <span
         key="l-v-top"
-        className="absolute w-px bg-[#373737]"
+        className="absolute w-px bg-split"
         style={{ left: x, top: 0, height: 11 }}
       />,
     );
     segments.push(
       <span
         key="l-h"
-        className="absolute h-px bg-[#373737]"
+        className="absolute h-px bg-split"
         style={{ left: x, top: 11, width: 8 }}
       />,
     );
@@ -56,7 +56,7 @@ function TreeLines({
       segments.push(
         <span
           key="l-v-bot"
-          className="absolute w-px bg-[#373737]"
+          className="absolute w-px bg-split"
           style={{ left: x, top: 11, bottom: 0 }}
         />,
       );
@@ -68,7 +68,7 @@ function TreeLines({
     segments.push(
       <span
         key="stub"
-        className="absolute w-px bg-[#373737]"
+        className="absolute w-px bg-split"
         style={{ left: x, top: 19, bottom: 0 }}
       />,
     );
@@ -110,8 +110,8 @@ function TreeRow({
         <button
           type="button"
           title={node.path}
-          className={`mino-list-row relative flex w-full items-center gap-1 py-0.5 pr-2 text-left text-[13px] leading-[22px] ${
-            selected ? "mino-selected" : "text-[#cccccc]"
+          className={`mino-list-row relative flex h-row w-full items-center gap-1 pr-2 text-left text-body text-fg ${
+            selected ? "mino-selected" : ""
           }`}
           style={{ paddingLeft: pad }}
           onClick={() => onOpenPath(node.path)}
@@ -140,7 +140,7 @@ function TreeRow({
         type="button"
         title={node.path || node.name}
         aria-expanded={expanded}
-        className="mino-list-row relative flex w-full items-center gap-1 py-0.5 pr-2 text-left text-[13px] leading-[22px] text-[#cccccc]"
+        className="mino-list-row relative flex h-row w-full items-center gap-1 pr-2 text-left text-body text-fg"
         style={{ paddingLeft: pad }}
         onClick={() => onToggleExpand(node.path, !expanded)}
       >
@@ -183,11 +183,11 @@ export function ExplorerTree({
   statusMessage,
 }: ExplorerTreeProps) {
   if (statusMessage) {
-    return <p className="px-3 py-2 text-[13px] text-[#6e6e6e]">{statusMessage}</p>;
+    return <p className="px-3 py-2 text-body text-muted">{statusMessage}</p>;
   }
   if (!root?.children?.length) {
     return (
-      <p className="px-3 py-2 text-[13px] text-[#6e6e6e]">No HTML or Markdown files found.</p>
+      <p className="px-3 py-2 text-body text-muted">No HTML or Markdown files found.</p>
     );
   }
 

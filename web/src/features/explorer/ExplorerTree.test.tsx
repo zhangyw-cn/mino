@@ -281,4 +281,24 @@ describe("ExplorerTree", () => {
     expect(folder.className).toContain("mino-list-row");
     expect(folder.className).not.toContain("mino-selected");
   });
+
+  it("renders token row height and split-colored tree lines", () => {
+    const view = render(
+      <ExplorerTree
+        root={root}
+        expandedPaths={new Set(["", "docs"])}
+        selectedPath="docs/sample.md"
+        onToggleExpand={() => {}}
+        onOpenPath={() => {}}
+      />,
+    );
+    const file = view.getByRole("button", { name: "hello.html" });
+    expect(file.className).toContain("h-row");
+    expect(file.className).toContain("text-body");
+    expect(file.className).toContain("text-fg");
+    const line = view.container.querySelector(".mino-tree-lines span");
+    expect(line).toBeTruthy();
+    expect(line!.className).toContain("bg-split");
+    expect(file.className).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+  });
 });
