@@ -10,26 +10,86 @@ const indexCss = readFileSync(join(here, "index.css"), "utf8");
 afterEach(() => cleanup());
 
 describe("interactive variants CSS contract", () => {
-  it("defines tokens and all four variants with disabled cursor rules", () => {
-    expect(indexCss).toContain("--mino-focus: #0078d4");
-    expect(indexCss).toContain("--mino-hover-bg: #2a2d2e");
-    expect(indexCss).toContain("--mino-disabled-fg: #6e6e6e");
-    for (const name of [
-      "mino-icon-button",
-      "mino-list-row",
-      "mino-chrome-button",
-      "mino-status-chip",
-    ]) {
-      expect(indexCss).toContain(`.${name}`);
+  const THEME_TOKENS = [
+    "--mino-bg-canvas",
+    "--mino-bg-subtle",
+    "--mino-bg-overlay",
+    "--mino-fg",
+    "--mino-fg-strong",
+    "--mino-fg-muted",
+    "--mino-fg-subtle",
+    "--mino-border",
+    "--mino-border-muted",
+    "--mino-accent",
+    "--mino-bg-selected",
+    "--mino-bg-hover",
+    "--mino-bg-match",
+    "--mino-banner-bg",
+    "--mino-banner-fg",
+    "--mino-banner-border",
+    "--mino-scrim",
+    "--mino-scrim-strong",
+    "--mino-shadow-overlay",
+    "--mino-icon-folder",
+    "--mino-icon-file",
+    "--mino-icon-html",
+    "--mino-icon-md",
+  ];
+
+  const SHARED_TOKENS = [
+    "--mino-space-1: 4px",
+    "--mino-space-2: 8px",
+    "--mino-space-3: 12px",
+    "--mino-space-4: 16px",
+    "--mino-space-5: 24px",
+    "--mino-space-6: 32px",
+    "--mino-text-caption: 11px",
+    "--mino-text-ui: 12px",
+    "--mino-text-body: 13px",
+    "--mino-text-prose: 16px",
+    "--mino-leading-prose: 1.6",
+    "--mino-radius-control: 6px",
+    "--mino-radius-icon: 4px",
+    "--mino-height-titlebar: 32px",
+    "--mino-height-activity: 40px",
+    "--mino-height-header: 28px",
+    "--mino-height-control: 22px",
+    "--mino-height-row: 22px",
+    "--mino-height-row-lg: 28px",
+    "--mino-height-status: 22px",
+    "--mino-sidebar-width: 260px",
+  ];
+
+  function cssBlock(css: string, selector: string) {
+    const match = css.match(new RegExp(selector + "\\s*\\{([^}]*)\\}"));
+    if (!match) throw new Error("missing " + selector);
+    return match[1];
+  }
+
+  it("defines every semantic token on dark and light", () => {
+    const dark = cssBlock(indexCss, ":root");
+    const light = cssBlock(indexCss, '\\[data-theme="light"\\]');
+    for (const name of THEME_TOKENS) {
+      expect(dark, name).toContain(name + ":");
+      expect(light, name).toContain(name + ":");
     }
+    for (const declaration of SHARED_TOKENS) {
+      expect(dark, declaration).toContain(declaration);
+    }
+    expect(indexCss).not.toContain("--mino-focus");
+    expect(indexCss).not.toContain("--mino-hover-bg");
+    expect(indexCss).not.toContain("--mino-disabled-fg");
+    expect(indexCss).not.toContain("#0078d4");
+    expect(indexCss).not.toContain("#04395e");
+    expect(indexCss).toContain("background-color: var(--mino-bg-selected)");
+    expect(indexCss).toContain("color: var(--mino-fg)");
     expect(indexCss).toMatch(
-      /\.mino-icon-button:disabled[\s\S]*?cursor:\s*not-allowed/,
+      /\.mino-status-chip:hover[\s\S]*?background-color:\s*var\(--mino-bg-hover\)/,
     );
-    expect(indexCss).toMatch(
-      /\.mino-list-row:disabled[\s\S]*?cursor:\s*not-allowed/,
-    );
-    expect(indexCss).toContain(".mino-list-row.mino-selected");
-    expect(indexCss).toContain(":focus-visible");
+    expect(indexCss).toContain("var(--mino-accent)");
+    expect(indexCss).toContain("--color-canvas: var(--mino-bg-canvas)");
+    expect(indexCss).toContain("--spacing-titlebar: var(--mino-height-titlebar)");
+    expect(indexCss).toContain("--spacing-sidebar: var(--mino-sidebar-width)");
   });
 
   it("marks disabled icon buttons with the shared variant class", () => {

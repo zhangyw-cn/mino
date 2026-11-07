@@ -1,9 +1,115 @@
 @import "tailwindcss";
 
 :root {
-  --mino-focus: #0078d4;
-  --mino-hover-bg: #2a2d2e;
-  --mino-disabled-fg: #6e6e6e;
+  --mino-bg-canvas: #0d1117;
+  --mino-bg-subtle: #151b23;
+  --mino-bg-overlay: #151b23;
+  --mino-fg: #e6edf3;
+  --mino-fg-strong: #f0f6fc;
+  --mino-fg-muted: #9198a1;
+  --mino-fg-subtle: #6e7681;
+  --mino-border: #3d444d;
+  --mino-border-muted: #30363d;
+  --mino-accent: #4493f8;
+  --mino-bg-selected: #1f3a5f;
+  --mino-bg-hover: color-mix(in srgb, var(--mino-fg) 8%, transparent);
+  --mino-bg-match: color-mix(in srgb, var(--mino-accent) 35%, transparent);
+  --mino-banner-bg: #2e2308;
+  --mino-banner-fg: #e3b341;
+  --mino-banner-border: #9e6a03;
+  --mino-scrim: rgb(0 0 0 / 25%);
+  --mino-scrim-strong: rgb(0 0 0 / 72%);
+  --mino-shadow-overlay: 0 8px 24px rgb(1 4 9 / 40%);
+  --mino-icon-folder: #dcb67a;
+  --mino-icon-file: #6e6e6e;
+  --mino-icon-html: #e36e6e;
+  --mino-icon-md: #519aba;
+  --mino-space-1: 4px;
+  --mino-space-2: 8px;
+  --mino-space-3: 12px;
+  --mino-space-4: 16px;
+  --mino-space-5: 24px;
+  --mino-space-6: 32px;
+  --mino-font-sans: ui-sans-serif, system-ui, "Segoe UI", "PingFang SC", "Noto Sans", sans-serif;
+  --mino-font-mono: "Cascadia Code", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --mino-text-caption: 11px;
+  --mino-text-ui: 12px;
+  --mino-text-body: 13px;
+  --mino-text-prose: 16px;
+  --mino-leading-prose: 1.6;
+  --mino-radius-control: 6px;
+  --mino-radius-icon: 4px;
+  --mino-height-titlebar: 32px;
+  --mino-height-activity: 40px;
+  --mino-height-header: 28px;
+  --mino-height-control: 22px;
+  --mino-height-row: 22px;
+  --mino-height-row-lg: 28px;
+  --mino-height-status: 22px;
+  --mino-sidebar-width: 260px;
+}
+
+[data-theme="light"] {
+  --mino-bg-canvas: #ffffff;
+  --mino-bg-subtle: #f6f8fa;
+  --mino-bg-overlay: #ffffff;
+  --mino-fg: #1f2328;
+  --mino-fg-strong: #1f2328;
+  --mino-fg-muted: #59636e;
+  --mino-fg-subtle: #6e7781;
+  --mino-border: #d1d9e0;
+  --mino-border-muted: #d8dee4;
+  --mino-accent: #0969da;
+  --mino-bg-selected: #ddf4ff;
+  --mino-bg-hover: color-mix(in srgb, #d0d7de 48%, transparent);
+  --mino-bg-match: color-mix(in srgb, var(--mino-accent) 35%, transparent);
+  --mino-banner-bg: #fff8c5;
+  --mino-banner-fg: #9a6700;
+  --mino-banner-border: #d4a72c;
+  --mino-scrim: rgb(31 35 40 / 20%);
+  --mino-scrim-strong: rgb(31 35 40 / 48%);
+  --mino-shadow-overlay: 0 8px 24px rgb(31 35 40 / 12%);
+  --mino-icon-folder: #dcb67a;
+  --mino-icon-file: #6e6e6e;
+  --mino-icon-html: #e36e6e;
+  --mino-icon-md: #519aba;
+}
+
+@theme inline {
+  --color-canvas: var(--mino-bg-canvas);
+  --color-subtle: var(--mino-bg-subtle);
+  --color-overlay: var(--mino-bg-overlay);
+  --color-fg: var(--mino-fg);
+  --color-strong: var(--mino-fg-strong);
+  --color-muted: var(--mino-fg-muted);
+  --color-faint: var(--mino-fg-subtle);
+  --color-line: var(--mino-border);
+  --color-split: var(--mino-border-muted);
+  --color-accent: var(--mino-accent);
+  --color-selected: var(--mino-bg-selected);
+  --color-hover: var(--mino-bg-hover);
+  --color-match: var(--mino-bg-match);
+  --color-banner: var(--mino-banner-bg);
+  --color-banner-fg: var(--mino-banner-fg);
+  --color-banner-line: var(--mino-banner-border);
+  --font-sans: var(--mino-font-sans);
+  --font-mono: var(--mino-font-mono);
+  --text-caption: var(--mino-text-caption);
+  --text-ui: var(--mino-text-ui);
+  --text-body: var(--mino-text-body);
+  --text-prose: var(--mino-text-prose);
+  --leading-prose: var(--mino-leading-prose);
+  --radius-control: var(--mino-radius-control);
+  --radius-icon: var(--mino-radius-icon);
+  --shadow-overlay: var(--mino-shadow-overlay);
+  --spacing-titlebar: var(--mino-height-titlebar);
+  --spacing-activity: var(--mino-height-activity);
+  --spacing-header: var(--mino-height-header);
+  --spacing-control: var(--mino-height-control);
+  --spacing-row: var(--mino-height-row);
+  --spacing-row-lg: var(--mino-height-row-lg);
+  --spacing-status: var(--mino-height-status);
+  --spacing-sidebar: var(--mino-sidebar-width);
 }
 
 @layer components {
@@ -12,22 +118,22 @@
   }
 
   .mino-icon-button:hover:not(:disabled):not([aria-disabled="true"]) {
-    background-color: var(--mino-hover-bg);
+    background-color: var(--mino-bg-hover);
   }
 
   .mino-icon-button:active:not(:disabled):not([aria-disabled="true"]) {
-    background-color: var(--mino-hover-bg);
+    background-color: var(--mino-bg-hover);
   }
 
   .mino-icon-button:focus-visible {
     outline: none;
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--mino-focus) 35%, transparent);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--mino-accent) 35%, transparent);
   }
 
   .mino-icon-button:disabled,
   .mino-icon-button[aria-disabled="true"] {
     cursor: not-allowed;
-    color: var(--mino-disabled-fg);
+    color: var(--mino-fg-subtle);
   }
 
   .mino-icon-button:disabled:hover,
@@ -40,22 +146,22 @@
   }
 
   .mino-list-row:hover:not(:disabled):not([aria-disabled="true"]):not(.mino-selected) {
-    background-color: var(--mino-hover-bg);
+    background-color: var(--mino-bg-hover);
   }
 
   .mino-list-row:active:not(:disabled):not([aria-disabled="true"]):not(.mino-selected) {
-    background-color: var(--mino-hover-bg);
+    background-color: var(--mino-bg-hover);
   }
 
   .mino-list-row:focus-visible {
     outline: none;
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--mino-focus) 35%, transparent);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--mino-accent) 35%, transparent);
   }
 
   .mino-list-row:disabled,
   .mino-list-row[aria-disabled="true"] {
     cursor: not-allowed;
-    color: var(--mino-disabled-fg);
+    color: var(--mino-fg-subtle);
   }
 
   .mino-list-row:disabled:hover,
@@ -64,9 +170,10 @@
   }
 
   .mino-list-row.mino-selected,
-  .mino-list-row.mino-selected:hover {
-    background-color: #04395e;
-    color: #ffffff;
+  .mino-list-row.mino-selected:hover,
+  .mino-list-row.mino-selected:active {
+    background-color: var(--mino-bg-selected);
+    color: var(--mino-fg);
   }
 
   .mino-chrome-button {
@@ -74,23 +181,23 @@
   }
 
   .mino-chrome-button:hover:not(:disabled):not([aria-disabled="true"]) {
-    border-color: var(--mino-focus);
+    border-color: var(--mino-accent);
   }
 
   .mino-chrome-button:active:not(:disabled):not([aria-disabled="true"]) {
-    border-color: var(--mino-focus);
+    border-color: var(--mino-accent);
   }
 
   .mino-chrome-button:focus-visible {
     outline: none;
-    border-color: var(--mino-focus);
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--mino-focus) 35%, transparent);
+    border-color: var(--mino-accent);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--mino-accent) 35%, transparent);
   }
 
   .mino-chrome-button:disabled,
   .mino-chrome-button[aria-disabled="true"] {
     cursor: not-allowed;
-    color: var(--mino-disabled-fg);
+    color: var(--mino-fg-subtle);
   }
 
   .mino-status-chip {
@@ -98,22 +205,22 @@
   }
 
   .mino-status-chip:hover:not(:disabled):not([aria-disabled="true"]) {
-    background-color: rgba(255, 255, 255, 0.15);
+    background-color: var(--mino-bg-hover);
   }
 
   .mino-status-chip:active:not(:disabled):not([aria-disabled="true"]) {
-    background-color: rgba(255, 255, 255, 0.15);
+    background-color: var(--mino-bg-hover);
   }
 
   .mino-status-chip:focus-visible {
     outline: none;
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--mino-focus) 35%, transparent);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--mino-accent) 35%, transparent);
   }
 
   .mino-status-chip:disabled,
   .mino-status-chip[aria-disabled="true"] {
     cursor: not-allowed;
-    color: var(--mino-disabled-fg);
+    color: var(--mino-fg-subtle);
   }
 }
 
