@@ -1,7 +1,7 @@
 # Settings as an Activity-Bar Panel
 
 **Date:** 2026-11-08  
-**Status:** Pending spec review  
+**Status:** Approved for planning  
 **Scope:** Open settings from the bottom of the activity bar, in the same sidebar slot as Explorer, one view at a time  
 **Approach:** One sidebar column. The shell stores the active view and whether that column is collapsed.
 
