@@ -33,6 +33,12 @@ function rememberRecent(recents: string[], path: string) {
   return [path, ...recents.filter((item) => item !== path)].slice(0, 10);
 }
 
+function activityButtonClass(selected: boolean) {
+  return `mino-icon-button grid h-activity w-activity place-items-center border-l-2 ${
+    selected ? "border-accent text-strong" : "border-transparent text-muted"
+  }`;
+}
+
 function sessionStore(): Storage | null {
   try {
     return sessionStorage;
@@ -69,7 +75,7 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
   const [widthError, setWidthError] = useState<string | null>(null);
   const [workspace, setWorkspace] = useState<WorkspaceConfig | null>(null);
   const [configError, setConfigError] = useState<string | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [sidebarView, setSidebarView] = useState<"explorer" | "settings">("explorer");
   const widthRequest = useRef(0);
   const loadRequest = useRef(0);
   const [openSignal, setOpenSignal] = useState<PreviewOpenSignal>(() => ({
@@ -211,18 +217,6 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
     return () => document.removeEventListener("keydown", onKeyDown, true);
   }, [openQuickOpen]);
 
-  useEffect(() => {
-    if (!settingsOpen) return;
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.defaultPrevented) return;
-      if (event.key !== "Escape" || quickOpenOpen) return;
-      event.preventDefault();
-      setSettingsOpen(false);
-    }
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [settingsOpen, quickOpenOpen]);
-
   const clearPreview = useCallback(() => {
     setSelectedPath("");
     clearOpenPath(sessionStore());
@@ -299,13 +293,24 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
     setExpandedPaths(new Set([""]));
   }, []);
 
-  const toggleSidebar = useCallback(() => {
-    setSidebarCollapsed((c) => !c);
-  }, []);
-
   const collapseSidebar = useCallback(() => {
     setSidebarCollapsed(true);
   }, []);
+
+  const showView = useCallback(
+    (view: "explorer" | "settings") => {
+      if (sidebarView === view && !sidebarCollapsed) {
+        setSidebarCollapsed(true);
+        return;
+      }
+      if (view === "settings" && sidebarView !== "settings" && workspace === null) {
+        void loadConfig();
+      }
+      setSidebarView(view);
+      setSidebarCollapsed(false);
+    },
+    [loadConfig, sidebarCollapsed, sidebarView, workspace],
+  );
 
   const getPreviewWindow = useCallback(
     () => previewIframeRef.current?.contentWindow ?? null,
@@ -374,20 +379,29 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
       ) : null}
 
       <main className={`grid min-h-0 flex-1 ${gridCols}`}>
-        <nav className="flex w-activity flex-col border-r border-split bg-canvas" aria-label="Activity">
+        <nav
+          className="flex h-full w-activity flex-col border-r border-split bg-canvas"
+          aria-label="Activity"
+        >
           <button
             type="button"
-            className={`mino-icon-button grid h-activity w-activity place-items-center border-l-2 ${
-              sidebarCollapsed
-                ? "border-transparent text-muted"
-                : "border-accent text-strong"
-            }`}
+            className={activityButtonClass(sidebarView === "explorer" && !sidebarCollapsed)}
             aria-label="Explorer"
-            aria-expanded={!sidebarCollapsed}
+            aria-expanded={sidebarView === "explorer" && !sidebarCollapsed}
             title="Explorer"
-            onClick={toggleSidebar}
+            onClick={() => showView("explorer")}
           >
             <Icon name="explorer" size={20} />
+          </button>
+          <button
+            type="button"
+            className={`mt-auto ${activityButtonClass(sidebarView === "settings" && !sidebarCollapsed)}`}
+            aria-label="设置"
+            aria-expanded={sidebarView === "settings" && !sidebarCollapsed}
+            title="设置"
+            onClick={() => showView("settings")}
+          >
+            <Icon name="settings" size={20} />
           </button>
         </nav>
 
@@ -395,14 +409,14 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
           className={`flex h-full min-h-0 flex-col overflow-hidden border-r border-split bg-subtle ${
             sidebarCollapsed ? "invisible w-0 border-r-0 p-0" : "min-w-0"
           }`}
-          aria-label="Explorer"
+          aria-label={sidebarView === "settings" ? "设置" : "Explorer"}
           aria-hidden={sidebarCollapsed}
           inert={sidebarCollapsed}
         >
           <div className="flex h-header shrink-0 items-center justify-between px-2 text-caption font-semibold uppercase tracking-[0.04em] text-muted">
-            <span>{settingsOpen ? "设置" : "Explorer"}</span>
+            <span>{sidebarView === "settings" ? "设置" : "Explorer"}</span>
             <div className="flex items-center">
-              {settingsOpen ? null : (
+              {sidebarView === "explorer" ? (
                 <>
                   <button
                     type="button"
@@ -426,12 +440,12 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
                   </button>
                   <span className="mx-0.5 h-4 w-px bg-split" aria-hidden />
                 </>
-              )}
+              ) : null}
               <button
                 type="button"
                 className="mino-icon-button grid size-6 place-items-center rounded-icon text-fg"
-                aria-label="Collapse explorer"
-                title="Collapse explorer"
+                aria-label={sidebarView === "settings" ? "Collapse settings" : "Collapse explorer"}
+                title={sidebarView === "settings" ? "Collapse settings" : "Collapse explorer"}
                 onClick={collapseSidebar}
               >
                 <Icon name="collapse" size={16} />
@@ -439,7 +453,7 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
             </div>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto">
-            {settingsOpen ? (
+            {sidebarView === "settings" ? (
               <SettingsPane
                 previewWidth={previewWidth}
                 onPreviewWidthChange={changePreviewWidth}
@@ -462,18 +476,6 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
               </nav>
             )}
           </div>
-          <button
-            type="button"
-            className="mino-chrome-button flex h-header shrink-0 items-center border-t border-split px-3 text-ui text-fg"
-            aria-pressed={settingsOpen}
-            onClick={() => {
-              const opening = !settingsOpen;
-              if (opening && workspace === null) void loadConfig();
-              setSettingsOpen(opening);
-            }}
-          >
-            设置
-          </button>
         </aside>
 
         <section className="flex min-w-0 flex-col bg-canvas">

@@ -62,7 +62,7 @@ preview_width = "wide"
 ## Workbench
 
 - **Explorer** lists catalogued HTML and Markdown files. Collapse it from the activity bar.
-- **Settings** (设置) is the button at the bottom of the Explorer sidebar. It replaces the file tree until it is clicked again. Preview width applies immediately. Name, port, host, and extra ignore patterns are saved into `.mino/config.toml` and apply the next time mino starts. The port field shows the file value; `--port` still wins for the current process. Collapsing the sidebar hides the button with the sidebar.
+- **Settings** (设置) is the bottom activity-bar icon. It shares the sidebar slot with Explorer, and only one of those views is visible at a time. The icon of the visible view collapses the sidebar; that same icon expands it. The other icon switches views, and from a collapsed sidebar it also opens the column. Collapse keeps unsaved workspace fields. Switching to Explorer drops them. Escape does not close settings. Preview width applies immediately. Name, port, host, and extra ignore patterns are saved into `.mino/config.toml` and apply the next time mino starts. The port field shows the file value; `--port` still wins for the current process.
 - **Command Center** (top bar) shows the workspace name. Click it, or press **Ctrl/Cmd+E** or **Ctrl/Cmd+P** (also works while the preview iframe is focused), to open **Quick Open**.
 - **Quick Open** fuzzy-filters by filename. An empty query lists session recents (up to 10). Enter or click opens the file, expands its tree ancestors, and closes the overlay. Escape dismisses it.
 - **Preview** loads the selected file in an iframe. Clicking the already-open file does not reload it. Markdown-to-Markdown clicks reuse the viewer document and show the new HTML immediately; highlight, formulas, and Mermaid finish after that. Breadcrumbs show the relative path.
@@ -81,7 +81,7 @@ With `cd web && npm run build` then `go run ./cmd/mino ./example --port 52341`:
 4. Refresh the browser tab; the last preview path restores via `mino-open-path`.
 5. With `tools/styled.html` open, edit `tools/styled.css` on disk; the preview reloads.
 6. Stop the watcher (or force `watchEnabled=false` via a failing `/api/meta` in tests); banner “Live reload unavailable…” appears.
-7. Open 设置, switch the open Markdown file to 全宽, refresh, and confirm the width remains. Save a different workspace name and confirm the command center keeps the current name until mino is restarted.
+7. Open 设置 from the activity bar, switch the open Markdown file to 全宽, refresh, and confirm the width remains. Save a different workspace name and confirm the command center keeps the current name until mino is restarted.
 
 ## Markdown preview
 
