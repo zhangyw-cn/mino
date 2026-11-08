@@ -53,7 +53,7 @@ func Apply(root string, patch Patch) (Config, error) {
 	if patch.Name == nil && patch.Port == nil && patch.Host == nil && patch.Ignore == nil && patch.PreviewWidth == nil {
 		return Config{}, fieldError("没有要保存的字段")
 	}
-	cfg, err := Load(root)
+	cfg, err := load(root)
 	if err != nil {
 		return Config{}, &Error{Status: 500, Message: "无法读取配置"}
 	}
@@ -147,6 +147,12 @@ func defaultConfig(root string) Config {
 }
 
 func Load(root string) (Config, error) {
+	applyMu.Lock()
+	defer applyMu.Unlock()
+	return load(root)
+}
+
+func load(root string) (Config, error) {
 	dir := filepath.Join(root, ".mino")
 	path := filepath.Join(dir, "config.toml")
 	if _, err := os.Stat(path); os.IsNotExist(err) {

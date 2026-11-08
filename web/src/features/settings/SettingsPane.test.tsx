@@ -1,4 +1,4 @@
-import { cleanup, render, within } from "@testing-library/react";
+import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
@@ -58,8 +58,8 @@ describe("SettingsPane", () => {
     await user.type(view.getByRole("textbox", { name: "名称" }), "renamed");
     await user.clear(view.getByRole("textbox", { name: "端口" }));
     await user.type(view.getByRole("textbox", { name: "端口" }), "08");
-    await user.clear(view.getByRole("textbox", { name: "ignore" }));
-    await user.type(view.getByRole("textbox", { name: "ignore" }), "a/**{Enter}{Enter}  b/**  ");
+    await user.clear(view.getByRole("textbox", { name: "忽略规则" }));
+    await user.type(view.getByRole("textbox", { name: "忽略规则" }), "a/**{Enter}{Enter}  b/**  ");
     await user.click(view.getByRole("button", { name: "保存" }));
 
     expect(onSave).toHaveBeenCalledWith({
@@ -100,6 +100,25 @@ describe("SettingsPane", () => {
     expect(view.getByRole("status")).toHaveTextContent(
       "重启 mino 后生效。这次若用了 --port，正在听的端口以命令行为准。",
     );
+  });
+
+  it("disables workspace fields while a save is in flight", async () => {
+    const user = userEvent.setup();
+    let finish: () => void = () => {};
+    const onSave = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const { view } = renderPane({ onSave });
+    await user.click(view.getByRole("button", { name: "保存" }));
+    for (const name of ["名称", "端口", "监听地址", "忽略规则"]) {
+      expect(view.getByRole("textbox", { name })).toBeDisabled();
+    }
+    expect(view.getByRole("radio", { name: "较宽" })).toBeEnabled();
+    finish();
+    await waitFor(() => expect(view.getByRole("textbox", { name: "名称" })).toBeEnabled());
   });
 
   it("shows the host warning and the width error", () => {

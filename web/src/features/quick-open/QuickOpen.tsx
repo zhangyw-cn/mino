@@ -138,6 +138,7 @@ export function QuickOpen({
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
         event.preventDefault();
+        event.stopImmediatePropagation();
         onClose();
       }
     }

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/zhangyw-cn/mino/internal/config"
@@ -226,6 +227,39 @@ func TestApplyRejectsInvalidFieldsWithoutWriting(t *testing.T) {
 	}
 	if cfg.Name != "renamed" || cfg.Host != "127.0.0.1" || cfg.Port != 0 || cfg.PreviewWidth != "wide" {
 		t.Fatalf("workspace patch: %+v", cfg)
+	}
+}
+
+func TestConcurrentCreateKeepsAPatch(t *testing.T) {
+	for i := 0; i < 40; i++ {
+		root := t.TempDir()
+		name := "kept"
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			<-start
+			if _, err := config.Load(root); err != nil {
+				t.Errorf("load: %v", err)
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			<-start
+			if _, err := config.Apply(root, config.Patch{Name: &name}); err != nil {
+				t.Errorf("apply: %v", err)
+			}
+		}()
+		close(start)
+		wg.Wait()
+		cfg, err := config.Load(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Name != "kept" {
+			t.Fatalf("iteration %d: missing-file create overwrote the patch, name %q", i, cfg.Name)
+		}
 	}
 }
 

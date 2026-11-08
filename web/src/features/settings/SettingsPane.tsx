@@ -127,6 +127,7 @@ export function SettingsPane({
         <input
           className="h-control rounded-control border border-line bg-canvas px-2"
           value={name}
+          disabled={saving}
           onChange={(event) => edit(() => setName(event.target.value))}
         />
       </label>
@@ -136,6 +137,7 @@ export function SettingsPane({
           className="h-control rounded-control border border-line bg-canvas px-2"
           value={port}
           inputMode="numeric"
+          disabled={saving}
           onChange={(event) => edit(() => setPort(event.target.value))}
         />
       </label>
@@ -145,6 +147,7 @@ export function SettingsPane({
           <input
             className="h-control rounded-control border border-line bg-canvas px-2"
             value={host}
+            disabled={saving}
             onChange={(event) => edit(() => setHost(event.target.value))}
           />
         </label>
@@ -153,11 +156,12 @@ export function SettingsPane({
         </span>
       </div>
       <label className="flex flex-col gap-1">
-        ignore
+        忽略规则
         <textarea
           rows={4}
           className="rounded-control border border-line bg-canvas px-2 py-1"
           value={ignoreText}
+          disabled={saving}
           onChange={(event) => edit(() => setIgnoreText(event.target.value))}
         />
       </label>

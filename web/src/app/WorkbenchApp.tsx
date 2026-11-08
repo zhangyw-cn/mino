@@ -71,6 +71,7 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
   const [configError, setConfigError] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const widthRequest = useRef(0);
+  const loadRequest = useRef(0);
   const [openSignal, setOpenSignal] = useState<PreviewOpenSignal>(() => ({
     path: "",
     force: false,
@@ -150,12 +151,17 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
   }, []);
 
   const loadConfig = useCallback(async () => {
+    const request = ++loadRequest.current;
     try {
       const cfg = await fetchConfig();
+      if (loadRequest.current !== request) return;
       setWorkspace(cfg);
-      setPreviewWidth(cfg.previewWidth);
+      if (widthRequest.current === 0) {
+        setPreviewWidth(cfg.previewWidth);
+      }
       setConfigError(null);
     } catch (error) {
+      if (loadRequest.current !== request) return;
       setConfigError(error instanceof Error ? error.message : "无法读取配置");
     }
   }, []);
@@ -182,7 +188,6 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
   const saveWorkspace = useCallback(async (body: WorkspaceSave) => {
     const cfg = await patchConfig(body);
     setWorkspace(cfg);
-    setPreviewWidth(cfg.previewWidth);
   }, []);
 
   const openQuickOpen = useCallback(() => {
@@ -461,7 +466,11 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
             type="button"
             className="mino-chrome-button flex h-header shrink-0 items-center border-t border-split px-3 text-ui text-fg"
             aria-pressed={settingsOpen}
-            onClick={() => setSettingsOpen((open) => !open)}
+            onClick={() => {
+              const opening = !settingsOpen;
+              if (opening && workspace === null) void loadConfig();
+              setSettingsOpen(opening);
+            }}
           >
             设置
           </button>
