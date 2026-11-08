@@ -13,4 +13,10 @@ describe("Icon fills", () => {
     expect(source).toContain('"file-md": "var(--mino-icon-md)"');
     expect(source).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
   });
+
+  it("draws a currentColor settings gear", () => {
+    const entry = source.slice(source.indexOf("settings:"));
+    expect(entry.startsWith('settings: "')).toBe(true);
+    expect(entry.slice(0, entry.indexOf("\n"))).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+  });
 });
