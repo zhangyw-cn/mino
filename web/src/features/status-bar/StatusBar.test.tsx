@@ -26,6 +26,7 @@ describe("StatusBar", () => {
         currentPath="docs/sample.md"
         previewWidth="wide"
         widthError="预览宽度未能写入配置"
+        quickOpenOpen={false}
         onPreviewWidthChange={onPreviewWidthChange}
         getPreviewWindow={() => ({ postMessage }) as unknown as Window}
       />,
@@ -50,6 +51,7 @@ describe("StatusBar", () => {
         currentPath="docs/sample.md"
         previewWidth="wide"
         widthError={null}
+        quickOpenOpen={false}
         onPreviewWidthChange={() => {}}
         getPreviewWindow={() => null}
       />,
@@ -66,6 +68,7 @@ describe("StatusBar", () => {
         currentPath="docs/sample.md"
         previewWidth="wide"
         widthError={null}
+        quickOpenOpen={false}
         onPreviewWidthChange={() => {}}
         getPreviewWindow={() => null}
       />,
@@ -103,6 +106,7 @@ describe("StatusBar", () => {
         currentPath="apps/hello.html"
         previewWidth="wide"
         widthError={null}
+        quickOpenOpen={false}
         onPreviewWidthChange={() => {}}
         getPreviewWindow={() => null}
       />,
@@ -120,6 +124,7 @@ describe("StatusBar", () => {
         currentPath="docs/sample.md"
         previewWidth="wide"
         widthError={null}
+        quickOpenOpen={false}
         onPreviewWidthChange={() => {}}
         getPreviewWindow={() => null}
       />,
@@ -134,5 +139,23 @@ describe("StatusBar", () => {
 
     await user.keyboard("{Escape}");
     expect(within(view.container).queryByRole("menu")).toBeNull();
+  });
+
+  it("leaves the width menu open while Quick Open is open", async () => {
+    const user = userEvent.setup();
+    const view = render(
+      <StatusBar
+        currentPath="docs/sample.md"
+        previewWidth="wide"
+        widthError={null}
+        quickOpenOpen
+        onPreviewWidthChange={() => {}}
+        getPreviewWindow={() => null}
+      />,
+    );
+
+    await user.click(within(view.container).getByRole("button", { name: "较宽" }));
+    await user.keyboard("{Escape}");
+    expect(within(view.container).getByRole("menu")).toBeTruthy();
   });
 });

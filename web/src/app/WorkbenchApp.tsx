@@ -507,6 +507,7 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
         currentPath={selectedPath}
         previewWidth={previewWidth}
         widthError={widthError}
+        quickOpenOpen={quickOpenOpen}
         onPreviewWidthChange={changePreviewWidth}
         getPreviewWindow={getPreviewWindow}
       />

@@ -13,6 +13,7 @@ export type StatusBarProps = {
   currentPath: string;
   previewWidth: PreviewWidth;
   widthError: string | null;
+  quickOpenOpen: boolean;
   onPreviewWidthChange: (width: PreviewWidth) => void;
   getPreviewWindow: () => Window | null;
 };
@@ -21,6 +22,7 @@ export function StatusBar({
   currentPath,
   previewWidth,
   widthError,
+  quickOpenOpen,
   onPreviewWidthChange,
   getPreviewWindow,
 }: StatusBarProps) {
@@ -59,7 +61,7 @@ export function StatusBar({
     }
     function onKeyDown(event: KeyboardEvent) {
       if (event.key !== "Escape" || event.defaultPrevented) return;
-      if (document.querySelector("[role='dialog']")) return;
+      if (quickOpenOpen) return;
       event.preventDefault();
       event.stopPropagation();
       setMenuOpen(false);
@@ -70,7 +72,7 @@ export function StatusBar({
       document.removeEventListener("pointerdown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown, true);
     };
-  }, [menuOpen]);
+  }, [menuOpen, quickOpenOpen]);
 
   useEffect(() => {
     if (!showWidth) setMenuOpen(false);

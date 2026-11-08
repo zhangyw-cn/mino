@@ -69,7 +69,7 @@ preview_width = "wide"
 - **Live reload** watches the workspace. Added / removed / changed files update the tree; a change to the open Markdown file refetches in the existing viewer and keeps the previous body until the fully enhanced replacement is ready; a change to the open HTML file reloads the iframe; a removal clears the preview. If the watcher cannot start, a banner asks you to refresh manually.
 - **Same-tab refresh** reopens the file you were previewing. That path is stored in this tab’s `sessionStorage` under `mino-open-path`. A new tab on `/` starts with no file selected.
 
-The status bar is visible at the bottom. For `.md` files it exposes 标宽 / 较宽 / 全宽 (960px / 1400px / fill); the default is 较宽. The choice is stored in `.mino/config.toml` as `preview_width` and applies to all Markdown files. The Explorer settings form edits the same value.
+The status bar is visible at the bottom. For `.md` files it exposes 标宽 / 较宽 / 全宽 (960px / 1400px / fill); the default is 较宽. The choice is stored in `.mino/config.toml` as `preview_width` and applies to all Markdown files. The settings form edits the same value.
 
 ### Manual smoke (after UI changes)
 

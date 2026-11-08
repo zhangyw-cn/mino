@@ -505,7 +505,7 @@ Replace manual smoke step 7 with:
 7. Open 设置 from the activity bar, switch the open Markdown file to 全宽, refresh, and confirm the width remains. Save a different workspace name and confirm the command center keeps the current name until mino is restarted.
 ```
 
-Leave the sentence that says the status bar and the settings form edit the same preview width.
+Leave the sentence `The settings form edits the same value.`
 
 - [ ] **Step 6: Run the web tests**
 
