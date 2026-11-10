@@ -69,6 +69,17 @@ export function SettingsSession({
   const editedSinceSnapshot = useRef(false);
   const activeRef = useRef(active);
   const generation = useRef(0);
+  const [appliedWorkspace, setAppliedWorkspace] = useState<WorkspaceConfig | null>(null);
+
+  if (!active) {
+    if (appliedWorkspace !== null) setAppliedWorkspace(null);
+  } else if (workspace && !editedSinceSnapshot.current && appliedWorkspace !== workspace) {
+    setAppliedWorkspace(workspace);
+    setName(workspace.name);
+    setPort(String(workspace.port));
+    setHost(workspace.host);
+    setIgnoreText(workspace.ignore.join("\n"));
+  }
 
   useEffect(() => {
     const wasActive = activeRef.current;
@@ -84,14 +95,6 @@ export function SettingsSession({
     setSaving(false);
     setStatus(IDLE);
   }, [active]);
-
-  useEffect(() => {
-    if (!active || !workspace || editedSinceSnapshot.current) return;
-    setName(workspace.name);
-    setPort(String(workspace.port));
-    setHost(workspace.host);
-    setIgnoreText(workspace.ignore.join("\n"));
-  }, [active, workspace]);
 
   function edit(update: () => void) {
     editedSinceSnapshot.current = true;

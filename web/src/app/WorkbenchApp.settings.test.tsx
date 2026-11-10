@@ -89,27 +89,42 @@ describe("Workbench settings", () => {
     expect(activityButtons).toHaveLength(2);
     expect(activityButtons[0]).toHaveAccessibleName("Explorer");
     expect(activityButtons[1]).toHaveAccessibleName("设置");
-    expect(activityButtons[1].className).toContain("mt-auto");
+    expect(
+      activityButtons[0].compareDocumentPosition(activityButtons[1]) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
 
     const explorer = view.getByRole("button", { name: "Explorer" });
     const settings = view.getByRole("button", { name: "设置" });
+    expect(explorer).toHaveAttribute("aria-controls", "sidebar");
+    expect(settings).toHaveAttribute("aria-controls", "sidebar");
     expect(explorer).toHaveAttribute("aria-expanded", "true");
     expect(settings).toHaveAttribute("aria-expanded", "false");
     expect(settings).not.toHaveAttribute("aria-pressed");
     const explorerAside = view.getByRole("complementary", { name: "Explorer" });
+    expect(explorerAside).toHaveAttribute("id", "sidebar");
     expect(within(explorerAside).queryByRole("button", { name: "设置" })).toBeNull();
 
     await user.click(await view.findByRole("button", { name: "docs" }));
     expect(view.getByRole("button", { name: "sample.md" })).toBeTruthy();
 
     await user.click(settings);
-    const name = await view.findByRole("textbox", { name: "名称" });
-    expect(name).toHaveValue("notes");
     const aside = view.getByRole("complementary", { name: "设置" });
     expect(aside.firstElementChild).toHaveTextContent("设置");
     expect(within(aside).queryByRole("button", { name: "Expand all" })).toBeNull();
     expect(within(aside).queryByRole("button", { name: "Collapse all" })).toBeNull();
     expect(within(aside).getByRole("button", { name: "Collapse settings" })).toBeTruthy();
+    const previewCategory = within(aside).getByRole("button", { name: "预览" });
+    const workspaceCategory = within(aside).getByRole("button", { name: "工作区" });
+    expect(
+      previewCategory.compareDocumentPosition(workspaceCategory) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(previewCategory).toHaveAttribute("aria-current", "true");
+    expect(previewCategory.className).toContain("mino-selected");
+    expect(view.getByText("预览", { selector: "span" })).toBeTruthy();
+    expect(await view.findByRole("radio", { name: "全宽" })).toBeChecked();
+    expect(view.queryByRole("textbox", { name: "名称" })).toBeNull();
+    expect(view.queryByText("docs / sample.md")).toBeNull();
     expect(settings).toHaveAttribute("aria-expanded", "true");
     expect(explorer).toHaveAttribute("aria-expanded", "false");
 
@@ -118,8 +133,17 @@ describe("Workbench settings", () => {
       expect(patchBodies(calls)).toEqual([JSON.stringify({ previewWidth: "standard" })]);
     });
 
+    await user.click(workspaceCategory);
+    const name = view.getByRole("textbox", { name: "名称" });
+    expect(name).toHaveValue("notes");
+    expect(view.queryByRole("radio", { name: "标宽" })).toBeNull();
     await user.clear(name);
     await user.type(name, "renamed");
+    await user.click(view.getByRole("button", { name: "预览" }));
+    expect(view.getByRole("radio", { name: "标宽" })).toBeChecked();
+    await user.click(view.getByRole("button", { name: "工作区" }));
+    expect(view.getByRole("textbox", { name: "名称" })).toHaveValue("renamed");
+
     await user.click(explorer);
     expect(view.getByRole("button", { name: "docs" })).toBeTruthy();
     expect(view.getByRole("button", { name: "sample.md" })).toBeTruthy();
@@ -127,9 +151,14 @@ describe("Workbench settings", () => {
     expect(view.getByRole("button", { name: "Collapse explorer" })).toBeTruthy();
     expect(view.queryByRole("textbox", { name: "名称" })).toBeNull();
     expect(explorer).toHaveAttribute("aria-expanded", "true");
+    await user.click(view.getByRole("button", { name: "Collapse explorer" }));
+    expect(explorer).toHaveFocus();
+    expect(explorer).toHaveAttribute("aria-expanded", "false");
     await user.click(settings);
-    expect(await view.findByRole("textbox", { name: "名称" })).toHaveValue("notes");
+    expect(view.getByRole("button", { name: "预览" })).toHaveAttribute("aria-current", "true");
     expect(view.getByRole("radio", { name: "标宽" })).toBeChecked();
+    await user.click(view.getByRole("button", { name: "工作区" }));
+    expect(view.getByRole("textbox", { name: "名称" })).toHaveValue("notes");
   });
 
   it("closes quick open without leaving settings", async () => {
@@ -138,7 +167,8 @@ describe("Workbench settings", () => {
     const view = render(<WorkbenchApp />);
     const settings = view.getByRole("button", { name: "设置" });
     await user.click(settings);
-    const name = await view.findByRole("textbox", { name: "名称" });
+    await user.click(view.getByRole("button", { name: "工作区" }));
+    const name = view.getByRole("textbox", { name: "名称" });
     await user.type(name, "z");
     await user.click(view.getByRole("button", { name: "demo" }));
     expect(view.getByRole("dialog")).toBeTruthy();
@@ -147,6 +177,7 @@ describe("Workbench settings", () => {
     expect(view.getByRole("textbox", { name: "名称" })).toHaveValue("notesz");
     await user.keyboard("{Escape}");
     expect(view.getByRole("textbox", { name: "名称" })).toHaveValue("notesz");
+    expect(view.getByRole("button", { name: "工作区" })).toHaveAttribute("aria-current", "true");
     expect(settings).toHaveAttribute("aria-expanded", "true");
     expect(view.queryByRole("button", { name: "docs" })).toBeNull();
   });
@@ -157,7 +188,8 @@ describe("Workbench settings", () => {
     const view = render(<WorkbenchApp />);
     const settings = view.getByRole("button", { name: "设置" });
     await user.click(settings);
-    const name = await view.findByRole("textbox", { name: "名称" });
+    await user.click(view.getByRole("button", { name: "工作区" }));
+    const name = view.getByRole("textbox", { name: "名称" });
     await user.clear(name);
     await user.type(name, "unsaved");
 
@@ -177,24 +209,38 @@ describe("Workbench settings", () => {
 
     await user.keyboard("{Escape}");
     expect(view.getByRole("textbox", { name: "名称" })).toHaveValue("unsaved");
+    expect(view.getByRole("button", { name: "工作区" })).toHaveAttribute("aria-current", "true");
     expect(settings).toHaveAttribute("aria-expanded", "true");
   });
 
-  it("keeps the draft while the sidebar is collapsed", async () => {
+  it("keeps the draft and the preview iframe while the sidebar is collapsed", async () => {
     const user = userEvent.setup();
     stubApis();
     const view = render(<WorkbenchApp />);
+    await user.click(await view.findByRole("button", { name: "docs" }));
+    await user.click(view.getByRole("button", { name: "sample.md" }));
+    const iframe = await waitFor(() => {
+      const node = view.container.querySelector("iframe");
+      expect(node).toBeTruthy();
+      return node;
+    });
     const settings = view.getByRole("button", { name: "设置" });
     await user.click(settings);
-    const name = await view.findByRole("textbox", { name: "名称" });
-    await user.type(name, "z");
+    await user.click(view.getByRole("button", { name: "工作区" }));
+    await user.type(view.getByRole("textbox", { name: "名称" }), "z");
+    expect(view.queryByText("docs / sample.md")).toBeNull();
     await user.click(view.getByRole("button", { name: "Collapse settings" }));
+    expect(settings).toHaveFocus();
     expect(settings).toHaveAttribute("aria-expanded", "false");
     expect(view.queryByRole("textbox", { name: "名称" })).toBeNull();
+    expect(view.queryByRole("button", { name: "预览" })).toBeNull();
     expect(view.queryByRole("button", { name: "docs" })).toBeNull();
+    expect(view.getByText("docs / sample.md")).toBeTruthy();
+    expect(view.container.querySelector("iframe")).toBe(iframe);
     await user.click(settings);
+    expect(view.getByRole("button", { name: "工作区" })).toHaveAttribute("aria-current", "true");
     expect(view.getByRole("textbox", { name: "名称" })).toHaveValue("notesz");
-    expect(view.getByRole("button", { name: "Collapse settings" })).toBeTruthy();
+    expect(view.container.querySelector("iframe")).toBe(iframe);
   });
 
   it("opens the clicked view from a collapsed sidebar", async () => {
@@ -219,7 +265,9 @@ describe("Workbench settings", () => {
     await user.click(settings);
     expect(settings).toHaveAttribute("aria-expanded", "true");
     expect(explorer).toHaveAttribute("aria-expanded", "false");
-    expect(await view.findByRole("textbox", { name: "名称" })).toHaveValue("notes");
+    expect(view.getByRole("button", { name: "预览" })).toHaveAttribute("aria-current", "true");
+    expect(view.getByRole("radio", { name: "全宽" })).toBeChecked();
+    expect(view.queryByRole("textbox", { name: "名称" })).toBeNull();
     expect(view.queryByRole("button", { name: "docs" })).toBeNull();
   });
 
@@ -229,7 +277,8 @@ describe("Workbench settings", () => {
     const view = render(<WorkbenchApp />);
     const settings = view.getByRole("button", { name: "设置" });
     await user.click(settings);
-    const name = await view.findByRole("textbox", { name: "名称" });
+    await user.click(view.getByRole("button", { name: "工作区" }));
+    const name = view.getByRole("textbox", { name: "名称" });
     await user.type(name, "z");
     await user.click(settings);
     expect(view.queryByRole("textbox", { name: "名称" })).toBeNull();
@@ -237,7 +286,9 @@ describe("Workbench settings", () => {
     expect(view.getByRole("button", { name: "docs" })).toBeTruthy();
     expect(view.queryByRole("textbox", { name: "名称" })).toBeNull();
     await user.click(settings);
-    expect(await view.findByRole("textbox", { name: "名称" })).toHaveValue("notes");
+    expect(view.getByRole("button", { name: "预览" })).toHaveAttribute("aria-current", "true");
+    await user.click(view.getByRole("button", { name: "工作区" }));
+    expect(view.getByRole("textbox", { name: "名称" })).toHaveValue("notes");
   });
 
   it("does not reread config when a collapsed settings view expands", async () => {
@@ -253,6 +304,7 @@ describe("Workbench settings", () => {
     await waitFor(() => expect(reads).toBe(1));
     const settings = view.getByRole("button", { name: "设置" });
     await user.click(settings);
+    await user.click(await view.findByRole("button", { name: "工作区" }));
     expect(await view.findByRole("button", { name: "重试" })).toBeTruthy();
     expect(reads).toBe(2);
     await user.click(settings);
@@ -275,15 +327,45 @@ describe("Workbench settings", () => {
     });
     const view = render(<WorkbenchApp />);
     await user.click(view.getByRole("button", { name: "设置" }));
+    await user.click(view.getByRole("button", { name: "工作区" }));
     const name = await view.findByRole("textbox", { name: "名称" });
     await user.clear(name);
     await user.type(name, "later");
     await user.click(view.getByRole("button", { name: "保存" }));
     await user.click(view.getByRole("button", { name: "Explorer" }));
     await user.click(view.getByRole("button", { name: "设置" }));
+    await user.click(view.getByRole("button", { name: "工作区" }));
     const again = await view.findByRole("textbox", { name: "名称" });
     expect(again).toHaveValue("notes");
     await user.type(again, "x");
+    resolveSave(json({ ...config, name: "later" }));
+    await waitFor(() => expect(again).toHaveValue("notesx"));
+  });
+
+  it("applies an in-flight workspace save when the form was not edited again", async () => {
+    const user = userEvent.setup();
+    let resolveSave: (response: Response) => void = () => {};
+    stubApis({
+      configPatch(body) {
+        const sent = JSON.parse(body) as Record<string, unknown>;
+        if ("previewWidth" in sent) return json({ ...config, previewWidth: sent.previewWidth });
+        return new Promise((resolve) => {
+          resolveSave = resolve;
+        });
+      },
+    });
+    const view = render(<WorkbenchApp />);
+    await user.click(view.getByRole("button", { name: "设置" }));
+    await user.click(view.getByRole("button", { name: "工作区" }));
+    const name = await view.findByRole("textbox", { name: "名称" });
+    await user.clear(name);
+    await user.type(name, "later");
+    await user.click(view.getByRole("button", { name: "保存" }));
+    await user.click(view.getByRole("button", { name: "Explorer" }));
+    await user.click(view.getByRole("button", { name: "设置" }));
+    await user.click(view.getByRole("button", { name: "工作区" }));
+    const again = await view.findByRole("textbox", { name: "名称" });
+    expect(again).toHaveValue("notes");
     resolveSave(json({ ...config, name: "later" }));
     await waitFor(() => expect(again).toHaveValue("later"));
   });
@@ -302,6 +384,30 @@ describe("Workbench settings", () => {
     });
   });
 
+  it("does not start another config read while the first one is still running", async () => {
+    const user = userEvent.setup();
+    let reads = 0;
+    let resolveGet: (response: Response) => void = () => {};
+    stubApis({
+      configGet() {
+        reads += 1;
+        return new Promise((resolve) => {
+          resolveGet = resolve;
+        });
+      },
+    });
+    const view = render(<WorkbenchApp />);
+    await waitFor(() => expect(reads).toBe(1));
+    await user.click(view.getByRole("button", { name: "设置" }));
+    expect(reads).toBe(1);
+    await user.click(view.getByRole("button", { name: "工作区" }));
+    expect(view.queryByRole("textbox", { name: "名称" })).toBeNull();
+    expect(view.queryByRole("button", { name: "重试" })).toBeNull();
+    resolveGet(json(config));
+    expect(await view.findByRole("textbox", { name: "名称" })).toHaveValue("notes");
+    expect(reads).toBe(1);
+  });
+
   it("retries a failed config read when settings open", async () => {
     const user = userEvent.setup();
     let reads = 0;
@@ -315,6 +421,8 @@ describe("Workbench settings", () => {
     const view = render(<WorkbenchApp />);
     await waitFor(() => expect(reads).toBe(1));
     await user.click(view.getByRole("button", { name: "设置" }));
+    expect(view.getByRole("radio", { name: "较宽" })).toBeTruthy();
+    await user.click(view.getByRole("button", { name: "工作区" }));
     expect(await view.findByRole("button", { name: "重试" })).toBeTruthy();
     expect(view.queryByRole("textbox", { name: "名称" })).toBeNull();
     expect(reads).toBe(2);
@@ -335,7 +443,10 @@ describe("Workbench settings", () => {
     const view = render(<WorkbenchApp />);
     await waitFor(() => expect(reads).toBe(1));
     await user.click(view.getByRole("button", { name: "设置" }));
-    expect(await view.findByRole("textbox", { name: "名称" })).toHaveValue("notes");
+    expect(await view.findByRole("radio", { name: "全宽" })).toBeChecked();
+    expect(view.queryByRole("button", { name: "重试" })).toBeNull();
+    await user.click(view.getByRole("button", { name: "工作区" }));
+    expect(view.getByRole("textbox", { name: "名称" })).toHaveValue("notes");
     expect(view.queryByRole("button", { name: "重试" })).toBeNull();
   });
 
@@ -370,12 +481,19 @@ describe("Workbench settings", () => {
       },
     });
     const view = render(<WorkbenchApp />);
+    await user.click(await view.findByRole("button", { name: "docs" }));
+    await user.click(view.getByRole("button", { name: "sample.md" }));
     await user.click(view.getByRole("button", { name: "设置" }));
     await view.findByRole("radio", { name: "全宽" });
     await user.click(view.getByRole("radio", { name: "标宽" }));
     expect(await view.findByRole("alert")).toHaveTextContent("预览宽度未能写入配置");
+    expect(view.getByRole("button", { name: "标宽" })).toHaveAttribute("title", "预览宽度未能写入配置");
+    await user.click(view.getByRole("button", { name: "工作区" }));
+    expect(view.queryByRole("alert")).toBeNull();
+    expect(view.getByRole("button", { name: "标宽" })).toHaveAttribute("title", "预览宽度未能写入配置");
     await user.click(view.getByRole("button", { name: "保存" }));
     expect(await view.findByRole("status")).toHaveTextContent("已保存。重启 mino 后生效。");
+    await user.click(view.getByRole("button", { name: "预览" }));
     expect(view.getByRole("radio", { name: "标宽" })).toBeChecked();
     expect(view.getByRole("alert")).toHaveTextContent("预览宽度未能写入配置");
   });
@@ -385,6 +503,7 @@ describe("Workbench settings", () => {
     stubApis();
     const view = render(<WorkbenchApp />);
     await user.click(view.getByRole("button", { name: "设置" }));
+    await user.click(view.getByRole("button", { name: "工作区" }));
     await view.findByRole("textbox", { name: "名称" });
     await user.click(view.getByRole("button", { name: "demo" }));
     await user.type(view.getByRole("combobox"), "sample");
@@ -405,6 +524,7 @@ describe("Workbench settings", () => {
     await user.keyboard("{Escape}");
     expect(width).toHaveAttribute("aria-expanded", "false");
     expect(view.getByRole("textbox", { name: "名称" })).toHaveValue("notes");
+    expect(view.getByRole("button", { name: "工作区" })).toHaveAttribute("aria-current", "true");
     expect(view.getByRole("button", { name: "设置" })).toHaveAttribute("aria-expanded", "true");
   });
 

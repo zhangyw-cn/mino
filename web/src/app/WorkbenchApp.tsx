@@ -7,7 +7,9 @@ import {
   type PreviewPaneHandle,
 } from "../features/preview/PreviewPane";
 import { QuickOpen, isQuickOpenHotkey } from "../features/quick-open/QuickOpen";
-import { SettingsPane, type WorkspaceSave } from "../features/settings/SettingsPane";
+import { SettingsCategoryList } from "../features/settings/SettingsCategoryList";
+import { SettingsDetail } from "../features/settings/SettingsDetail";
+import { SettingsSession, type WorkspaceSave } from "../features/settings/SettingsSession";
 import { StatusBar } from "../features/status-bar/StatusBar";
 import { useWatchEvents } from "../features/watch/useWatchEvents";
 import {
@@ -53,6 +55,8 @@ export type WorkbenchAppProps = {
 
 export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
   const commandCenterRef = useRef<HTMLButtonElement>(null);
+  const explorerButtonRef = useRef<HTMLButtonElement>(null);
+  const settingsButtonRef = useRef<HTMLButtonElement>(null);
   const previewRef = useRef<PreviewPaneHandle>(null);
   const previewIframeRef = useRef<HTMLIFrameElement | null>(null);
   const openPathRestoreRef = useRef(createOpenPathRestore());
@@ -78,6 +82,7 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
   const [sidebarView, setSidebarView] = useState<"explorer" | "settings">("explorer");
   const widthRequest = useRef(0);
   const loadRequest = useRef(0);
+  const configPending = useRef(false);
   const [openSignal, setOpenSignal] = useState<PreviewOpenSignal>(() => ({
     path: "",
     force: false,
@@ -158,6 +163,7 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
 
   const loadConfig = useCallback(async () => {
     const request = ++loadRequest.current;
+    configPending.current = true;
     try {
       const cfg = await fetchConfig();
       if (loadRequest.current !== request) return;
@@ -169,6 +175,8 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
     } catch (error) {
       if (loadRequest.current !== request) return;
       setConfigError(error instanceof Error ? error.message : "无法读取配置");
+    } finally {
+      if (loadRequest.current === request) configPending.current = false;
     }
   }, []);
 
@@ -303,7 +311,12 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
         setSidebarCollapsed(true);
         return;
       }
-      if (view === "settings" && sidebarView !== "settings" && workspace === null) {
+      if (
+        view === "settings" &&
+        sidebarView !== "settings" &&
+        workspace === null &&
+        !configPending.current
+      ) {
         void loadConfig();
       }
       setSidebarView(view);
@@ -320,6 +333,7 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
   const gridCols = sidebarCollapsed
     ? "grid-cols-[var(--mino-height-activity)_0px_1fr]"
     : "grid-cols-[var(--mino-height-activity)_min(var(--mino-sidebar-width),32vw)_1fr]";
+  const settingsExpanded = sidebarView === "settings" && !sidebarCollapsed;
 
   const dirPaths = collectDirPaths(treeRoot);
   const expandAllDisabled =
@@ -378,130 +392,157 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
         </div>
       ) : null}
 
-      <main className={`grid min-h-0 flex-1 ${gridCols}`}>
-        <nav
-          className="flex h-full w-activity flex-col border-r border-split bg-canvas"
-          aria-label="Activity"
-        >
-          <button
-            type="button"
-            className={activityButtonClass(sidebarView === "explorer" && !sidebarCollapsed)}
-            aria-label="Explorer"
-            aria-expanded={sidebarView === "explorer" && !sidebarCollapsed}
-            title="Explorer"
-            onClick={() => showView("explorer")}
+      <SettingsSession
+        active={sidebarView === "settings"}
+        workspace={workspace}
+        loadError={configError}
+        onRetry={() => void loadConfig()}
+        onSave={saveWorkspace}
+      >
+        <main className={`grid min-h-0 flex-1 ${gridCols}`}>
+          <nav
+            className="flex h-full w-activity flex-col border-r border-split bg-canvas"
+            aria-label="Activity"
           >
-            <Icon name="explorer" size={20} />
-          </button>
-          <button
-            type="button"
-            className={`mt-auto ${activityButtonClass(sidebarView === "settings" && !sidebarCollapsed)}`}
-            aria-label="设置"
-            aria-expanded={sidebarView === "settings" && !sidebarCollapsed}
-            title="设置"
-            onClick={() => showView("settings")}
-          >
-            <Icon name="settings" size={20} />
-          </button>
-        </nav>
+            <button
+              ref={explorerButtonRef}
+              type="button"
+              className={activityButtonClass(sidebarView === "explorer" && !sidebarCollapsed)}
+              aria-label="Explorer"
+              aria-controls="sidebar"
+              aria-expanded={sidebarView === "explorer" && !sidebarCollapsed}
+              title="Explorer"
+              onClick={() => showView("explorer")}
+            >
+              <Icon name="explorer" size={20} />
+            </button>
+            <button
+              ref={settingsButtonRef}
+              type="button"
+              className={`mt-auto ${activityButtonClass(sidebarView === "settings" && !sidebarCollapsed)}`}
+              aria-label="设置"
+              aria-controls="sidebar"
+              aria-expanded={sidebarView === "settings" && !sidebarCollapsed}
+              title="设置"
+              onClick={() => showView("settings")}
+            >
+              <Icon name="settings" size={20} />
+            </button>
+          </nav>
 
-        <aside
-          className={`flex h-full min-h-0 flex-col overflow-hidden border-r border-split bg-subtle ${
-            sidebarCollapsed ? "invisible w-0 border-r-0 p-0" : "min-w-0"
-          }`}
-          aria-label={sidebarView === "settings" ? "设置" : "Explorer"}
-          aria-hidden={sidebarCollapsed}
-          inert={sidebarCollapsed}
-        >
-          <div className="flex h-header shrink-0 items-center justify-between px-2 text-caption font-semibold uppercase tracking-[0.04em] text-muted">
-            <span>{sidebarView === "settings" ? "设置" : "Explorer"}</span>
-            <div className="flex items-center">
-              {sidebarView === "explorer" ? (
-                <>
-                  <button
-                    type="button"
-                    className="mino-icon-button grid size-6 place-items-center rounded-icon text-fg"
-                    aria-label="Expand all"
-                    title="Expand all"
-                    disabled={expandAllDisabled}
-                    onClick={expandAll}
-                  >
-                    <Icon name="expand-all" size={16} />
-                  </button>
-                  <button
-                    type="button"
-                    className="mino-icon-button grid size-6 place-items-center rounded-icon text-fg"
-                    aria-label="Collapse all"
-                    title="Collapse all"
-                    disabled={collapseAllDisabled}
-                    onClick={collapseAll}
-                  >
-                    <Icon name="collapse-all" size={16} />
-                  </button>
-                  <span className="mx-0.5 h-4 w-px bg-split" aria-hidden />
-                </>
-              ) : null}
-              <button
-                type="button"
-                className="mino-icon-button grid size-6 place-items-center rounded-icon text-fg"
-                aria-label={sidebarView === "settings" ? "Collapse settings" : "Collapse explorer"}
-                title={sidebarView === "settings" ? "Collapse settings" : "Collapse explorer"}
-                onClick={collapseSidebar}
-              >
-                <Icon name="collapse" size={16} />
-              </button>
+          <aside
+            id="sidebar"
+            className={`flex h-full min-h-0 flex-col overflow-hidden border-r border-split bg-subtle ${
+              sidebarCollapsed ? "invisible w-0 border-r-0 p-0" : "min-w-0"
+            }`}
+            aria-label={sidebarView === "settings" ? "设置" : "Explorer"}
+            aria-hidden={sidebarCollapsed}
+            inert={sidebarCollapsed}
+          >
+            <div className="flex h-header shrink-0 items-center justify-between px-2 text-caption font-semibold uppercase tracking-[0.04em] text-muted">
+              <span>{sidebarView === "settings" ? "设置" : "Explorer"}</span>
+              <div className="flex items-center">
+                {sidebarView === "explorer" ? (
+                  <>
+                    <button
+                      type="button"
+                      className="mino-icon-button grid size-6 place-items-center rounded-icon text-fg"
+                      aria-label="Expand all"
+                      title="Expand all"
+                      disabled={expandAllDisabled}
+                      onClick={expandAll}
+                    >
+                      <Icon name="expand-all" size={16} />
+                    </button>
+                    <button
+                      type="button"
+                      className="mino-icon-button grid size-6 place-items-center rounded-icon text-fg"
+                      aria-label="Collapse all"
+                      title="Collapse all"
+                      disabled={collapseAllDisabled}
+                      onClick={collapseAll}
+                    >
+                      <Icon name="collapse-all" size={16} />
+                    </button>
+                    <span className="mx-0.5 h-4 w-px bg-split" aria-hidden />
+                  </>
+                ) : null}
+                <button
+                  type="button"
+                  className="mino-icon-button grid size-6 place-items-center rounded-icon text-fg"
+                  aria-label={sidebarView === "settings" ? "Collapse settings" : "Collapse explorer"}
+                  title={sidebarView === "settings" ? "Collapse settings" : "Collapse explorer"}
+                  onClick={() => {
+                    const sidebarHasFocus =
+                      document.getElementById("sidebar")?.contains(document.activeElement) ?? false;
+                    collapseSidebar();
+                    if (!sidebarHasFocus) return;
+                    const button =
+                      sidebarView === "settings" ? settingsButtonRef.current : explorerButtonRef.current;
+                    button?.focus();
+                  }}
+                >
+                  <Icon name="collapse" size={16} />
+                </button>
+              </div>
             </div>
-          </div>
-          <div className="min-h-0 flex-1 overflow-y-auto">
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              {sidebarView === "settings" ? (
+                <SettingsCategoryList />
+              ) : (
+                <nav className="pb-4" aria-label="File tree">
+                  <ExplorerTree
+                    root={treeRoot}
+                    expandedPaths={expandedPaths}
+                    selectedPath={selectedPath}
+                    onToggleExpand={toggleExpand}
+                    onOpenPath={handleOpenPath}
+                    statusMessage={treeStatus}
+                  />
+                </nav>
+              )}
+            </div>
+          </aside>
+
+          <section className="flex min-w-0 flex-col bg-canvas">
+            <div
+              className="flex min-h-0 flex-1 flex-col"
+              hidden={settingsExpanded}
+              inert={settingsExpanded}
+            >
+              <div className="flex h-header shrink-0 items-center border-b border-split bg-subtle px-2 text-ui text-fg">
+                {selectedPath ? (
+                  <span className="flex min-w-0 items-center gap-2 truncate">
+                    <Icon name={fileIconName(selectedPath)} size={16} />
+                    {settingsExpanded ? null : selectedPath.split("/").join(" / ")}
+                  </span>
+                ) : (
+                  <span className="text-muted">No file selected</span>
+                )}
+              </div>
+              <div className="flex min-h-0 flex-1 flex-col bg-canvas">
+                <PreviewPane
+                  ref={previewRef}
+                  openSignal={openSignal}
+                  previewWidth={previewWidth}
+                  onQuickOpenHotkey={openQuickOpen}
+                  onIframeRef={(node) => {
+                    previewIframeRef.current = node;
+                  }}
+                />
+              </div>
+            </div>
             {sidebarView === "settings" ? (
-              <SettingsPane
+              <SettingsDetail
                 previewWidth={previewWidth}
                 onPreviewWidthChange={changePreviewWidth}
                 widthError={widthError}
-                workspace={workspace}
-                loadError={configError}
-                onRetry={() => void loadConfig()}
-                onSave={saveWorkspace}
+                concealed={sidebarCollapsed}
               />
-            ) : (
-              <nav className="pb-4" aria-label="File tree">
-                <ExplorerTree
-                  root={treeRoot}
-                  expandedPaths={expandedPaths}
-                  selectedPath={selectedPath}
-                  onToggleExpand={toggleExpand}
-                  onOpenPath={handleOpenPath}
-                  statusMessage={treeStatus}
-                />
-              </nav>
-            )}
-          </div>
-        </aside>
-
-        <section className="flex min-w-0 flex-col bg-canvas">
-          <div className="flex h-header shrink-0 items-center border-b border-split bg-subtle px-2 text-ui text-fg">
-            {selectedPath ? (
-              <span className="flex min-w-0 items-center gap-2 truncate">
-                <Icon name={fileIconName(selectedPath)} size={16} />
-                {selectedPath.split("/").join(" / ")}
-              </span>
-            ) : (
-              <span className="text-muted">No file selected</span>
-            )}
-          </div>
-          <div className="flex min-h-0 flex-1 flex-col bg-canvas">
-            <PreviewPane
-              ref={previewRef}
-              openSignal={openSignal}
-              previewWidth={previewWidth}
-              onQuickOpenHotkey={openQuickOpen}
-              onIframeRef={(node) => {
-                previewIframeRef.current = node;
-              }}
-            />
-          </div>
-        </section>
-      </main>
+            ) : null}
+          </section>
+        </main>
+      </SettingsSession>
 
       <StatusBar
         currentPath={selectedPath}
