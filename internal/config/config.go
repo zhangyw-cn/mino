@@ -46,9 +46,18 @@ func fieldError(message string) error {
 
 var applyMu sync.Mutex
 
+// loadGap runs after a missing config file is observed and before the default
+// file is written. applyLocked runs after Apply takes the same lock. Both stay
+// nil outside tests.
+var loadGap func()
+var applyLocked func()
+
 func Apply(root string, patch Patch) (Config, error) {
 	applyMu.Lock()
 	defer applyMu.Unlock()
+	if applyLocked != nil {
+		applyLocked()
+	}
 
 	if patch.Name == nil && patch.Port == nil && patch.Host == nil && patch.Ignore == nil && patch.PreviewWidth == nil {
 		return Config{}, fieldError("没有要保存的字段")
@@ -156,6 +165,9 @@ func load(root string) (Config, error) {
 	dir := filepath.Join(root, ".mino")
 	path := filepath.Join(dir, "config.toml")
 	if _, err := os.Stat(path); os.IsNotExist(err) {
+		if loadGap != nil {
+			loadGap()
+		}
 		cfg := defaultConfig(root)
 		if err := save(root, cfg); err != nil {
 			return Config{}, err

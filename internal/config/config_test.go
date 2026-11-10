@@ -5,8 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
+	"time"
 
 	"github.com/zhangyw-cn/mino/internal/config"
 )
@@ -230,36 +230,55 @@ func TestApplyRejectsInvalidFieldsWithoutWriting(t *testing.T) {
 	}
 }
 
-func TestConcurrentCreateKeepsAPatch(t *testing.T) {
-	for i := 0; i < 40; i++ {
-		root := t.TempDir()
-		name := "kept"
-		start := make(chan struct{})
-		var wg sync.WaitGroup
-		wg.Add(2)
-		go func() {
-			defer wg.Done()
-			<-start
-			if _, err := config.Load(root); err != nil {
-				t.Errorf("load: %v", err)
-			}
-		}()
-		go func() {
-			defer wg.Done()
-			<-start
-			if _, err := config.Apply(root, config.Patch{Name: &name}); err != nil {
-				t.Errorf("apply: %v", err)
-			}
-		}()
-		close(start)
-		wg.Wait()
-		cfg, err := config.Load(root)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if cfg.Name != "kept" {
-			t.Fatalf("iteration %d: missing-file create overwrote the patch, name %q", i, cfg.Name)
-		}
+func TestMissingFileCreateCannotPassAPatch(t *testing.T) {
+	root := t.TempDir()
+	name := "kept"
+	inGap := make(chan struct{})
+	release := make(chan struct{})
+	locked := make(chan struct{})
+	config.SetLoadGap(func() {
+		close(inGap)
+		<-release
+	})
+	config.SetApplyLocked(func() {
+		close(locked)
+	})
+	t.Cleanup(func() {
+		config.SetLoadGap(nil)
+		config.SetApplyLocked(nil)
+	})
+
+	loadErr := make(chan error, 1)
+	go func() {
+		_, err := config.Load(root)
+		loadErr <- err
+	}()
+	<-inGap
+
+	applyErr := make(chan error, 1)
+	go func() {
+		_, err := config.Apply(root, config.Patch{Name: &name})
+		applyErr <- err
+	}()
+	select {
+	case <-locked:
+		t.Fatal("Apply entered the critical section while Load was still creating the file")
+	case <-time.After(200 * time.Millisecond):
+	}
+	close(release)
+
+	if err := <-loadErr; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-applyErr; err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Name != "kept" {
+		t.Fatalf("missing-file create overwrote the patch, name %q", cfg.Name)
 	}
 }
 
