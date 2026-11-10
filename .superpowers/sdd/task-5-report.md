@@ -1,31 +1,57 @@
-# Task 5 Report: Filesystem watcher
+# Task 5 Report
 
-## Result
+Status: DONE
 
-- Added `internal/watcher` backed by `fsnotify`.
-- `Start` recursively watches existing directories and newly created directory trees.
-- Create/write/remove/rename events update the catalog through `ApplyFSChange` and forward non-empty event batches through the callback.
-- Built-in ignored directories are not watched, and directory symlinks are not followed.
-- `Close` safely stops the watcher and waits for its event loop.
+## RED
+`go test ./internal/server -run TestAPIHTML -count=1` -> build failed: `too many arguments in call to server.New` (new `pre` param missing).
 
-## Tests
+## GREEN
+- Added `htmlHandler` (`GET /api/html/`), `Server.pre`, `New(..., pre)`; ErrNotFound -> 404, other errors -> 500; nil pre -> 404.
+- Headers: text/html; charset=utf-8, Cache-Control: no-store, nosniff.
+- Updated call sites: server_test.go (helper `newTestPre`), integration e2e_test.go (also calls `pre.HandleEvents` in watcher), cmd/mino/main.go (NewService, Warm, defer Close, HandleEvents before hub.Publish).
+- `go test ./internal/server ./internal/integration ./cmd/mino -count=1` PASS; `go test ./...` run, go vet clean.
 
-- Added coverage for root-level HTML creation.
-- Added coverage for existing nested directories, newly created directories, file writes, and removals.
-- `go test ./internal/watcher/ -v -count=10`: PASS.
-- `go test ./...`: PASS.
+## Notes
+- gofmt -l flags pre-existing files internal/catalog/catalog.go and internal/prerender/cache.go (not touched here).
 
-## Commit
+---
 
-`e6734c4 feat: add filesystem watcher for catalog live updates`
+## Review gate (fc16623 → dceb616)
 
-## Important review fixes
+Commit: `dceb616` feat(server): expose /api/html and warm prerender on start
 
-- Added a red/green regression for moving a pre-populated directory into the watched root; discovered directory trees now ingest regular files and forward catalog events.
-- Initial startup still registers directory watches without re-ingesting files already cataloged by `Scan`.
-- Directory watch traversal now uses `Catalog.Ignored`, including custom patterns, and skips ignored subtrees.
-- Added direct coverage proving `tmp/**` directories are absent from the underlying watch list.
-- `PATH=/home/zhangyw/go1.24.4/bin:$PATH go test ./internal/watcher/ -v`: PASS.
-- `PATH=/home/zhangyw/go1.24.4/bin:$PATH go test ./internal/catalog/ -v`: PASS.
-- Newly watched directory trees now ingest each real directory as well as regular files, so nested empty directories appear in `Catalog.Tree()` and emit catalog events.
-- Added a moved-in tree regression covering a nested empty directory while keeping the initial `Start` walk watch-only.
+### Spec：**PASS**
+### Quality gate：**PASS**
+
+Verified locally: `go test ./internal/server ./internal/integration ./cmd/mino -count=1` → ok.
+
+### Spec checklist
+
+| Requirement (brief / constraints) | Status |
+|---|---|
+| `server.New(..., pre *prerender.Service)`; store on `Server` | ✅ |
+| `GET /api/html/` → fragment; `text/html; charset=utf-8`, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` | ✅ |
+| `NormalizeRel`; bad path / empty → 404 | ✅ |
+| `pre == nil` → 404 | ✅ (code; no dedicated test) |
+| `errors.Is(err, prerender.ErrNotFound)` → 404 | ✅ |
+| Other errors (incl. `ErrRender`) → 500 | ✅ (`default` branch; wrapped sentinels from Task 4) |
+| `main`: after `Scan`, `NewService(..., 2)`, `Warm()`, `defer Close()`, pass `pre` to `New` | ✅ |
+| Watcher: `pre.HandleEvents(evs)` then `hub.Publish` | ✅ (`main.go`, `e2e_test.go`) |
+| All `server.New` call sites updated (6 in worktree) | ✅ |
+| `TestAPIHTML`: 200 + headers + body; no-renderer `.html`; traversal; raw still 200 | ✅ (+ extra `missing.md` 404) |
+| Keep `/api/raw`, `/apps/` markdown shell | ✅ (unchanged in diff) |
+| No HTTP scope creep beyond brief | ✅ |
+
+### Findings (severity-ranked)
+
+**Important** — none.
+
+**Minor**
+
+1. **Untested contract paths**: Brief documents `pre == nil` → always 404 and global constraint `ErrRender` → 500; `TestAPIHTML` does not cover either (stub failing renderer or `New(..., nil)` subtest). Implementation matches; regression risk only.
+2. **Error mapping style**: `htmlHandler` only branches on `ErrNotFound`; `ErrRender` relies on `default` → 500. Correct with `%w` wrapping; an explicit `errors.Is(err, prerender.ErrRender)` would document intent for future edits.
+3. **Switch shape**: `case err == nil:` falls through to header write — readable but easy to mis-edit; equivalent early-return style matches `rawHandler` more closely.
+
+### Summary
+
+Single focused commit wires prerender into HTTP and startup exactly as Task 5 brief; TDD evidence in report RED/GREEN; tests pass. Gate clears with optional follow-up tests for nil-`pre` and render-500.

@@ -1,62 +1,23 @@
-# Task 6 Report: Embedded browser UI
+# Task 6 Report: MarkdownViewer consumes /api/html
 
-## Status
-
-Implemented the embedded filesystem browser UI under `internal/ui/` and replaced the server's stub index.
+Status: DONE
+Commit: b3ac0ad "feat(web): load pre-rendered HTML; drop marked and DOMPurify"
 
 ## Changes
+- `MarkdownViewer.tsx`: fetches `/api/html/<rel>`, sets response text as HTML; removed marked config, DOMPurify sanitize, `preprocessMath`, `languageName`. Post-process (links, hljs, KaTeX, Mermaid, TOC) unchanged. Error "Failed to parse markdown." -> "Failed to render markdown."; fetch failure still "Failed to load markdown.".
+- `preprocess.ts`: only `escapeHtml` kept (MermaidBlock uses it); `preprocessMath`/`escapeTex`/helpers removed.
+- `preprocess.test.ts`: math cases deleted, replaced by one `escapeHtml` test.
+- `MarkdownViewer.test.tsx`: GFM/TOC tests now feed HTML; XSS sanitize tests removed (server-side responsibility, covered by Go prerender tests); added URL assertion (`/api/html/docs/gfm.md`) and HTTP 500 error test.
+- `package.json`/lock: removed marked, dompurify, @types/dompurify. No first-party imports remain.
+- `catalogSourceURL` Markdown -> `/api/raw` untouched (`preview-url.ts`).
+- Rebuilt `internal/ui/dist` + `viewer_template.html` and committed (hashed asset files replaced).
 
-- Added embedded HTML, CSS, and JavaScript assets through `internal/ui.FS`.
-- Added expandable directory browsing, debounced search, iframe previews, metadata display, watch fallback messaging, and SSE-driven refresh behavior.
-- Served `/`, `/app.js`, and `/style.css` from the embedded filesystem while preserving all API and app routes.
-- Added `TestUIIndexServed` to verify that the embedded index contains the iframe and application script.
-- Removed the obsolete hard-coded `internal/server/ui.go` stub.
-
-## Verification
-
-```text
-PATH=/home/zhangyw/go1.24.4/bin:$PATH go test ./internal/server/ ./internal/ui/...
-ok  	mino/internal/server
-?   	mino/internal/ui	[no test files]
-```
-
-IDE diagnostics reported no lint errors in the changed files.
-
-## Commit
-
-`feat: embed filesystem browser UI with live preview`
+## Evidence
+- `cd web && npm test` (after edits and after uninstall): Test Files 15 passed, Tests 140 passed.
+- `npm run build`: success.
+- `go test ./...`: all packages ok.
 
 ## Concerns
-
-No known blockers. Browser interactions are implemented in dependency-free JavaScript; the requested Go integration test covers asset embedding, while live browser behavior remains best validated with a manual smoke test.
-
-## Review fixes
-
-- **Path encoding**: `previewURL` now encodes each path segment with `encodeURIComponent` (joined by `/`) so `#` and `?` in filenames work in `/apps/` URLs.
-- **Stale search race**: tree/search listing fetches share an `AbortController` and monotonic request id; stale responses are ignored, and clearing the search box aborts in-flight search before reloading the tree.
-
-### Verification
-
-```text
-PATH=/home/zhangyw/go1.24.4/bin:$PATH go test ./internal/server/ -v
-ok  	mino/internal/server
-```
-
-### Commit
-
-`fix: encode app paths per segment and cancel stale listing fetches`
-
-## Important review fix
-
-- **Debounce-window stale renders**: on every search `input`/`keyup`, `invalidateListingRequest()` aborts any in-flight listing fetch and bumps the request id before the 150ms debounce; responses that complete during that window are ignored.
-
-### Verification
-
-```text
-PATH=/home/zhangyw/go1.24.4/bin:$PATH go test ./internal/server/ -v
-ok  	mino/internal/server
-```
-
-### Commit
-
-`fix: invalidate listing fetches on search input before debounce`
+- Removed XSS tests in the viewer test; the viewer now trusts server-sanitized HTML.
+- `npm audit` reports pre-existing vulnerabilities (not addressed).
+- Large diff in dist because of hashed asset renames.
