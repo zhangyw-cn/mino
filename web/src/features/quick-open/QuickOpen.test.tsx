@@ -74,6 +74,26 @@ describe("QuickOpen", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it("does not swallow Escape for a later listener", async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(
+      <QuickOpen
+        open
+        fileIndex={fileIndex}
+        recents={[]}
+        onClose={onClose}
+        onOpen={() => {}}
+      />,
+    );
+    const later = vi.fn();
+    document.addEventListener("keydown", later, true);
+    await user.keyboard("{Escape}");
+    document.removeEventListener("keydown", later, true);
+    expect(onClose).toHaveBeenCalled();
+    expect(later).toHaveBeenCalled();
+  });
+
   it("click row calls onOpen", async () => {
     const user = userEvent.setup();
     const onOpen = vi.fn();
