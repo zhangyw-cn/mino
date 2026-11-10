@@ -1,4 +1,5 @@
 import { cleanup, render, waitFor, within } from "@testing-library/react";
+import { isInaccessible } from "@testing-library/dom";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
@@ -124,7 +125,7 @@ describe("Workbench settings", () => {
     expect(view.getByText("预览", { selector: "span" })).toBeTruthy();
     expect(await view.findByRole("radio", { name: "全宽" })).toBeChecked();
     expect(view.queryByRole("textbox", { name: "名称" })).toBeNull();
-    expect(view.queryByText("docs / sample.md")).toBeNull();
+    expect(isInaccessible(view.getByText("No file selected"))).toBe(true);
     expect(settings).toHaveAttribute("aria-expanded", "true");
     expect(explorer).toHaveAttribute("aria-expanded", "false");
 
@@ -228,7 +229,7 @@ describe("Workbench settings", () => {
     await user.click(settings);
     await user.click(view.getByRole("button", { name: "工作区" }));
     await user.type(view.getByRole("textbox", { name: "名称" }), "z");
-    expect(view.queryByText("docs / sample.md")).toBeNull();
+    expect(isInaccessible(view.getByText("docs / sample.md"))).toBe(true);
     await user.click(view.getByRole("button", { name: "Collapse settings" }));
     expect(settings).toHaveFocus();
     expect(settings).toHaveAttribute("aria-expanded", "false");
@@ -236,6 +237,7 @@ describe("Workbench settings", () => {
     expect(view.queryByRole("button", { name: "预览" })).toBeNull();
     expect(view.queryByRole("button", { name: "docs" })).toBeNull();
     expect(view.getByText("docs / sample.md")).toBeTruthy();
+    expect(isInaccessible(view.getByText("docs / sample.md"))).toBe(false);
     expect(view.container.querySelector("iframe")).toBe(iframe);
     await user.click(settings);
     expect(view.getByRole("button", { name: "工作区" })).toHaveAttribute("aria-current", "true");
@@ -368,6 +370,40 @@ describe("Workbench settings", () => {
     expect(again).toHaveValue("notes");
     resolveSave(json({ ...config, name: "later" }));
     await waitFor(() => expect(again).toHaveValue("later"));
+  });
+
+  it("keeps a newer workspace save when an older one finishes later", async () => {
+    const user = userEvent.setup();
+    const pending: Array<(response: Response) => void> = [];
+    stubApis({
+      configPatch(body) {
+        const sent = JSON.parse(body) as Record<string, unknown>;
+        if ("previewWidth" in sent) return json({ ...config, previewWidth: sent.previewWidth });
+        return new Promise((resolve) => {
+          pending.push(resolve);
+        });
+      },
+    });
+    const view = render(<WorkbenchApp />);
+    await user.click(view.getByRole("button", { name: "设置" }));
+    await user.click(view.getByRole("button", { name: "工作区" }));
+    const name = await view.findByRole("textbox", { name: "名称" });
+    await user.clear(name);
+    await user.type(name, "first");
+    await user.click(view.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(pending).toHaveLength(1));
+    await user.click(view.getByRole("button", { name: "Explorer" }));
+    await user.click(view.getByRole("button", { name: "设置" }));
+    await user.click(view.getByRole("button", { name: "工作区" }));
+    const again = await view.findByRole("textbox", { name: "名称" });
+    await user.clear(again);
+    await user.type(again, "second");
+    await user.click(view.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(pending).toHaveLength(2));
+    pending[0](json({ ...config, name: "first" }));
+    expect(view.getByRole("textbox", { name: "名称" })).toHaveValue("second");
+    pending[1](json({ ...config, name: "second" }));
+    await waitFor(() => expect(view.getByRole("textbox", { name: "名称" })).toHaveValue("second"));
   });
 
   it("patches preview width from the status bar", async () => {

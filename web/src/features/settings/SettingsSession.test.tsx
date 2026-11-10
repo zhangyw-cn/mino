@@ -241,6 +241,28 @@ describe("SettingsSession", () => {
     expect(view.getByRole("status")).not.toHaveTextContent("无法写入配置");
   });
 
+  it("ignores a save that succeeds after the session goes inactive", async () => {
+    const user = userEvent.setup();
+    let finish: () => void = () => {};
+    const onSave = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const view = render(<SessionTree onSave={onSave} />);
+    await user.click(view.getByRole("button", { name: "工作区" }));
+    await user.click(view.getByRole("button", { name: "保存" }));
+    view.rerender(<SessionTree active={false} onSave={onSave} />);
+    finish();
+    view.rerender(<SessionTree active onSave={onSave} />);
+    await user.click(view.getByRole("button", { name: "工作区" }));
+    expect(view.getByRole("textbox", { name: "名称" })).toHaveValue("demo");
+    expect(view.getByRole("status")).toHaveTextContent(
+      "重启 mino 后生效。这次若用了 --port，正在听的端口以命令行为准。",
+    );
+  });
+
   it("hides the detail stack when concealed", () => {
     const view = render(<SessionTree concealed />);
     expect(view.queryByRole("radio", { name: "较宽" })).toBeNull();

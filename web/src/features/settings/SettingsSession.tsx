@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useRef, useState, type ReactNode } from "react";
 import type { WorkspaceConfig } from "../../lib/api";
 
 const IDLE =
@@ -66,14 +66,27 @@ export function SettingsSession({
   const [ignoreText, setIgnoreText] = useState("");
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState(IDLE);
-  const editedSinceSnapshot = useRef(false);
-  const activeRef = useRef(active);
+  const [editedSinceSnapshot, setEditedSinceSnapshot] = useState(false);
+  const [seenActive, setSeenActive] = useState(active);
   const generation = useRef(0);
   const [appliedWorkspace, setAppliedWorkspace] = useState<WorkspaceConfig | null>(null);
 
-  if (!active) {
-    if (appliedWorkspace !== null) setAppliedWorkspace(null);
-  } else if (workspace && !editedSinceSnapshot.current && appliedWorkspace !== workspace) {
+  if (active !== seenActive) {
+    setSeenActive(active);
+    if (!active) {
+      generation.current += 1;
+      setCategory("preview");
+      setName("");
+      setPort("");
+      setHost("");
+      setIgnoreText("");
+      setSaving(false);
+      setStatus(IDLE);
+      setEditedSinceSnapshot(false);
+      setAppliedWorkspace(null);
+    }
+  }
+  if (active && workspace && !editedSinceSnapshot && appliedWorkspace !== workspace) {
     setAppliedWorkspace(workspace);
     setName(workspace.name);
     setPort(String(workspace.port));
@@ -81,23 +94,8 @@ export function SettingsSession({
     setIgnoreText(workspace.ignore.join("\n"));
   }
 
-  useEffect(() => {
-    const wasActive = activeRef.current;
-    activeRef.current = active;
-    if (!wasActive || active) return;
-    generation.current += 1;
-    editedSinceSnapshot.current = false;
-    setCategory("preview");
-    setName("");
-    setPort("");
-    setHost("");
-    setIgnoreText("");
-    setSaving(false);
-    setStatus(IDLE);
-  }, [active]);
-
   function edit(update: () => void) {
-    editedSinceSnapshot.current = true;
+    setEditedSinceSnapshot(true);
     update();
     setStatus(IDLE);
   }
@@ -114,7 +112,7 @@ export function SettingsSession({
       .filter((line) => line !== "");
     const generationAtStart = generation.current;
     setSaving(true);
-    editedSinceSnapshot.current = false;
+    setEditedSinceSnapshot(false);
     setStatus(IDLE);
     try {
       await onSave({
@@ -127,7 +125,7 @@ export function SettingsSession({
       setStatus(SAVED);
     } catch (error) {
       if (generation.current !== generationAtStart) return;
-      editedSinceSnapshot.current = true;
+      setEditedSinceSnapshot(true);
       setStatus(error instanceof Error ? error.message : "无法写入配置");
     } finally {
       if (generation.current === generationAtStart) setSaving(false);

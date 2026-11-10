@@ -82,6 +82,7 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
   const [sidebarView, setSidebarView] = useState<"explorer" | "settings">("explorer");
   const widthRequest = useRef(0);
   const loadRequest = useRef(0);
+  const saveRequest = useRef(0);
   const configPending = useRef(false);
   const [openSignal, setOpenSignal] = useState<PreviewOpenSignal>(() => ({
     path: "",
@@ -200,7 +201,9 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
   }, []);
 
   const saveWorkspace = useCallback(async (body: WorkspaceSave) => {
+    const request = ++saveRequest.current;
     const cfg = await patchConfig(body);
+    if (saveRequest.current !== request) return;
     setWorkspace(cfg);
   }, []);
 
@@ -514,7 +517,7 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
                 {selectedPath ? (
                   <span className="flex min-w-0 items-center gap-2 truncate">
                     <Icon name={fileIconName(selectedPath)} size={16} />
-                    {settingsExpanded ? null : selectedPath.split("/").join(" / ")}
+                    {selectedPath.split("/").join(" / ")}
                   </span>
                 ) : (
                   <span className="text-muted">No file selected</span>
