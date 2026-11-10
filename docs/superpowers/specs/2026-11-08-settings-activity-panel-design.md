@@ -35,7 +35,7 @@ Settings is a button pinned to the bottom of the Explorer column. Activating it 
 - The shell stores `sidebarView` (`explorer` or `settings`) and `sidebarCollapsed`. Initial state is Explorer, expanded. `settingsOpen` goes away.
 - The settings form mounts only while `sidebarView` is `settings`, including while the column is collapsed. Switching to Explorer unmounts it.
 - Collapse never changes `sidebarView`. The header collapse control and the active activity icon both only collapse.
-- Entering the settings view loads config only when the in-memory workspace snapshot is still missing. Expanding a collapsed settings view does not load again.
+- Entering the settings view loads config only when the in-memory workspace snapshot is still missing and no read is already in flight. Expanding a collapsed settings view does not load again.
 - Preview width stays workbench state. It is not part of the draft.
 - The gear is a new `settings` icon in the existing icon set: one filled 16×16 path depicting a hub with teeth, `currentColor`, no hex color, no new token. Its weight matches the Explorer icon.
 
@@ -84,12 +84,12 @@ Expanded directories, the selected file, and the preview survive a view change. 
 
 Preview width still applies immediately and is written with `{ "previewWidth" }`. Collapse and switching views do not revert it.
 
-Name, port, host, and ignore stay inside the form. A successful save still replaces the workbench snapshot with the response. The form's existing effect copies that snapshot back into the fields. The command-center title still comes from startup meta.
+Name, port, host, and ignore stay inside the form. A successful save still replaces the workbench snapshot with the response. The form copies that snapshot back into the fields when the user has not edited them since the last copy. The command-center title still comes from startup meta.
 
-- Collapse on settings hides the form and leaves it mounted. Field text, the port error, and the saved sentence remain. Expand shows them again. Collapse does not rewrite the fields. A later successful save still does, because the snapshot changed.
+- Collapse on settings hides the form and leaves it mounted. Field text, the port error, and the saved sentence remain. Expand shows them again. Collapse does not rewrite the fields. A later successful save refills them only when the user has not edited since that save started. The header collapse control moves focus to that view's activity button.
 - Switching to Explorer unmounts the form and drops that local state. The next entry into settings copies the current snapshot. A missing snapshot still shows the existing empty state, or 无法读取配置 and 重试.
-- A transition into settings retries `GET /api/config` when the snapshot is missing. Collapse and expand do not.
-- A save that started before the switch is not cancelled. On success the snapshot updates. If the form is mounted then, the effect refills the fields from the saved snapshot, including text typed after returning. If the form is not mounted, the next open shows the saved snapshot.
+- A transition into settings retries `GET /api/config` when the snapshot is missing and no read is already in flight. Collapse and expand do not.
+- A save that started before the switch is not cancelled. On success the snapshot updates. If the form is mounted and the user has not edited it since it last copied a snapshot, the effect refills the fields from the saved snapshot. Text typed after returning stays. If the form is not mounted, the next open shows the saved snapshot.
 
 Startup still requests config once. Read errors, save errors, the width-write error, and 重试 are unchanged.
 
@@ -99,7 +99,7 @@ Escape does not change the view, the collapsed flag, or the draft. It still clos
 
 `SettingsPane` tests stay. Go tests and the config client stay. The gear uses `currentColor`, so the icon color test needs no new token.
 
-`WorkbenchApp.settings.test.tsx` opens settings from the activity-bar button named `设置`. Both activity buttons expose `aria-expanded`. Nothing exposes `aria-pressed` for this chrome.
+`WorkbenchApp.settings.test.tsx` opens settings from the activity-bar button named `设置`. Both activity buttons expose `aria-expanded` and `aria-controls` for the sidebar. Nothing exposes `aria-pressed` for this chrome. The settings button comes after Explorer in the activity bar.
 
 Rewrite these behaviors:
 
