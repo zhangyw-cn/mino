@@ -276,7 +276,9 @@ describe("SettingsSession", () => {
     expect(group.classList.contains("flex")).toBe(true);
     expect(group.classList.contains("flex-col")).toBe(false);
     for (const name of ["标宽", "较宽", "全宽"]) {
-      expect(within(group).getByRole("radio", { name })).toBeTruthy();
+      const radio = within(group).getByRole("radio", { name });
+      expect(radio).toBeTruthy();
+      expect(radio.closest("label")?.classList.contains("bg-selected")).toBe(name === "较宽");
     }
     expect(view.getByText("立刻用于所有 Markdown 文件。")).toBeTruthy();
 

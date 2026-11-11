@@ -218,6 +218,19 @@
   .mino-status-chip[aria-disabled="true"] {
     cursor: not-allowed;
   }
+
+  .mino-segment {
+    cursor: pointer;
+  }
+
+  .mino-segment:hover {
+    background-color: var(--mino-bg-hover);
+  }
+
+  .mino-segment:has(:focus-visible) {
+    outline: none;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mino-accent) 35%, transparent);
+  }
 }
 
 @layer utilities {

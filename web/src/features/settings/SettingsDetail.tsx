@@ -57,7 +57,7 @@ export function SettingsDetail({
               {WIDTHS.map((mode) => (
                 <label
                   key={mode}
-                  className={`flex h-control items-center border-r border-line px-2 last:border-r-0 ${
+                  className={`mino-segment flex items-center border-r border-line px-2 last:border-r-0 ${
                     previewWidth === mode ? "bg-selected" : ""
                   }`}
                 >
