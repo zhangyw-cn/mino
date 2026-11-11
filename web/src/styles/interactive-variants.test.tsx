@@ -82,6 +82,15 @@ describe("interactive variants CSS contract", () => {
     expect(indexCss).not.toContain("#0078d4");
     expect(indexCss).not.toContain("#04395e");
     expect(indexCss).toContain("background-color: var(--mino-bg-selected)");
+    expect(indexCss).toMatch(
+      /\.mino-segment:hover:not\(\.mino-selected\)\s*\{[^}]*background-color:\s*var\(--mino-bg-hover\)/,
+    );
+    expect(indexCss).toMatch(
+      /\.mino-segment\.mino-selected,\s*\.mino-segment\.mino-selected:hover\s*\{[^}]*background-color:\s*var\(--mino-bg-selected\)/,
+    );
+    expect(indexCss).toMatch(
+      /\.mino-segment:has\(:focus-visible\)\s*\{[^}]*box-shadow:\s*inset\s+0\s+0\s+0\s+1px\s+color-mix\(in srgb, var\(--mino-accent\) 35%, transparent\)/,
+    );
     expect(indexCss).toContain("color: var(--mino-fg)");
     expect(indexCss).toMatch(
       /\.mino-status-chip:hover[\s\S]*?background-color:\s*var\(--mino-bg-hover\)/,

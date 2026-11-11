@@ -58,7 +58,7 @@ export function SettingsDetail({
                 <label
                   key={mode}
                   className={`mino-segment flex items-center border-r border-line px-2 last:border-r-0 ${
-                    previewWidth === mode ? "bg-selected" : ""
+                    previewWidth === mode ? "mino-selected" : ""
                   }`}
                 >
                   <input

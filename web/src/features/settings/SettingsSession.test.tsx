@@ -278,7 +278,7 @@ describe("SettingsSession", () => {
     for (const name of ["标宽", "较宽", "全宽"]) {
       const radio = within(group).getByRole("radio", { name });
       expect(radio).toBeTruthy();
-      expect(radio.closest("label")?.classList.contains("bg-selected")).toBe(name === "较宽");
+      expect(radio.closest("label")?.classList.contains("mino-selected")).toBe(name === "较宽");
     }
     expect(view.getByText("立刻用于所有 Markdown 文件。")).toBeTruthy();
 

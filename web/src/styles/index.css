@@ -223,8 +223,13 @@
     cursor: pointer;
   }
 
-  .mino-segment:hover {
+  .mino-segment:hover:not(.mino-selected) {
     background-color: var(--mino-bg-hover);
+  }
+
+  .mino-segment.mino-selected,
+  .mino-segment.mino-selected:hover {
+    background-color: var(--mino-bg-selected);
   }
 
   .mino-segment:has(:focus-visible) {

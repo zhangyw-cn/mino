@@ -1,7 +1,7 @@
 # 配置项界面与说明
 
 **Date:** 2026-11-12
-**Status:** Pending spec review
+**Status:** Approved
 **Scope:** 给现有五项配置统一字段外壳和类型控件，并新增两份中文说明。开关、下拉、路径只写规范，不做出控件。
 
 设置的分类、会话、保存时机和 `.mino/config.toml` 仍按 [2026-11-10-settings-category-panel-design.md](2026-11-10-settings-category-panel-design.md) 与 [2026-11-07-mino-settings-panel-design.md](2026-11-07-mino-settings-panel-design.md)。本文只改字段的呈现，以及说明文档。
