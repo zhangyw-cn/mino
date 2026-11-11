@@ -268,4 +268,22 @@ describe("SettingsSession", () => {
     expect(view.queryByRole("radio", { name: "较宽" })).toBeNull();
     expect(view.container.querySelector("[hidden]")).toBeTruthy();
   });
+
+  it("shows one caption under each current field and lays width out in a row", async () => {
+    const user = userEvent.setup();
+    const view = render(<SessionTree />);
+    const group = view.getByRole("radiogroup", { name: "预览宽度" });
+    expect(group.classList.contains("flex")).toBe(true);
+    expect(group.classList.contains("flex-col")).toBe(false);
+    for (const name of ["标宽", "较宽", "全宽"]) {
+      expect(within(group).getByRole("radio", { name })).toBeTruthy();
+    }
+    expect(view.getByText("立刻用于所有 Markdown 文件。")).toBeTruthy();
+
+    await user.click(view.getByRole("button", { name: "工作区" }));
+    expect(view.getByText("命令中心里显示的工作区名。")).toBeTruthy();
+    expect(view.getByText("0 到 65535。0 表示启动时自选。")).toBeTruthy();
+    expect(view.getAllByText("非本机地址会把工作台暴露到网络上。")).toHaveLength(1);
+    expect(view.getByText("每行一条 glob。空行会丢掉。")).toBeTruthy();
+  });
 });
