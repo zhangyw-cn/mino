@@ -56,7 +56,7 @@
 
 **整数。** 同一单行输入，`inputMode="numeric"`，不用 `type="number"`，没有微调按钮。用于端口。
 
-**短枚举。** 2 到 4 个短选项，并且这几个词放得进一行时使用。预览宽度使用它：分组是 `radiogroup`，带 `flex`，三个选项各是一个 `radio`。可见文字是该 radio 的可访问名称，仍为「标宽」「较宽」「全宽」。分组有 `rounded-control border border-line`，高度 `h-control`，段与段之间用 `border-line` 分开。选中段的背景是 `--mino-bg-selected`。原生单选圈不显示，点击区域是整段。点一项仍立刻调用现有的 `onPreviewWidthChange`。
+**短枚举。** 2 到 4 个短选项，并且这几个词放得进一行时使用。预览宽度使用它：分组是 `radiogroup`，带 `flex`，三个选项各是一个 `radio`。可见文字是该 radio 的可访问名称，仍为「标宽」「较宽」「全宽」。分组有 `rounded-control border border-line`，高度 `h-control`，段与段之间用 `border-line` 分开。选中段的背景是 `--mino-bg-selected`，悬停不会盖住它。原生单选圈不显示，点击区域是整段。键盘焦点落在当前段上。点一项仍立刻调用现有的 `onPreviewWidthChange`。
 
 **字符串列表。** 多行文本，一行一条，沿用现在的 `rows={4}` 和边框。用于忽略规则。空行仍在保存时丢掉，规则不变。
 

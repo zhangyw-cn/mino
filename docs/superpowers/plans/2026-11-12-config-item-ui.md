@@ -1,6 +1,6 @@
 # Config Item UI Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **Completed record. Do not execute this plan again.** The work landed on `master` through `88c9e0e`. A later fix replaced `bg-selected` with `mino-segment` and `mino-selected`, so hover does not cover the selected fill. The checked boxes record that execution. They are not a request to run the steps again.
 
 **Goal:** Give the five existing settings a shared label-control-caption shell, lay preview width out as one row of radios, and add the two Chinese config docs.
 
@@ -21,7 +21,7 @@
 - Port error: `端口须为 0 到 65535 的整数`
 - Width error: `预览宽度未能写入配置`
 - Text inputs keep `h-control rounded-control border border-line bg-canvas px-2`. Integer uses `inputMode="numeric"` and does not use `type="number"`.
-- Preview width is a `radiogroup` with class `flex` and not `flex-col`. Its radios are named `标宽`, `较宽`, and `全宽`. The native radio circle is visually hidden. The selected segment background is `bg-selected`. Choosing one still calls `onPreviewWidthChange`.
+- Preview width is a `radiogroup` with class `flex` and not `flex-col`. Its radios are named `标宽`, `较宽`, and `全宽`. The native radio circle is visually hidden. Each segment is `mino-segment`. The selected segment also has `mino-selected`, and `.mino-segment.mino-selected:hover` keeps `--mino-bg-selected`. Hover on an unselected segment uses `--mino-bg-hover`. Choosing one still calls `onPreviewWidthChange`.
 - Ignore stays a `textarea` with `rows={4}`. Empty lines are still dropped on save.
 - Do not build switch, select, or path components. Do not add a config key. Do not edit the Go config, the config API, or the config client.
 - Do not change categories, collapse, the draft, Escape, the status-bar width menu, or the command-center title source.
@@ -53,7 +53,7 @@
 - Consumes: `SettingsDetailProps` and `useSettingsSession()` as they exist. `WIDTH_LABELS` and `PreviewWidth` from `web/src/lib/preview-width.ts`.
 - Produces: no new exports. `Field` stays private to `SettingsDetail.tsx`. The preview group is `role="radiogroup"` named `预览宽度`.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 In `web/src/features/settings/SettingsSession.test.tsx`, add this test inside `describe("SettingsSession")`, after the `"hides the detail stack when concealed"` test:
 
@@ -77,7 +77,7 @@ In `web/src/features/settings/SettingsSession.test.tsx`, add this test inside `d
   });
 ```
 
-- [ ] **Step 2: Run the test to verify it fails**
+- [x] **Step 2: Run the test to verify it fails**
 
 Run from `web/`:
 
@@ -87,7 +87,7 @@ npm test -- src/features/settings/SettingsSession.test.tsx
 
 Expected: FAIL. The new test cannot find a `radiogroup` named `预览宽度`.
 
-- [ ] **Step 3: Write the minimal implementation**
+- [x] **Step 3: Write the minimal implementation**
 
 Replace `web/src/features/settings/SettingsDetail.tsx` with:
 
@@ -151,8 +151,8 @@ export function SettingsDetail({
               {WIDTHS.map((mode) => (
                 <label
                   key={mode}
-                  className={`flex h-control items-center border-r border-line px-2 last:border-r-0 ${
-                    previewWidth === mode ? "bg-selected" : ""
+                  className={`mino-segment flex items-center border-r border-line px-2 last:border-r-0 ${
+                    previewWidth === mode ? "mino-selected" : ""
                   }`}
                 >
                   <input
@@ -245,7 +245,7 @@ export function SettingsDetail({
 }
 ```
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run from `web/`:
 
@@ -263,7 +263,7 @@ go test ./...
 
 Expected: PASS. Do not edit Go files.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add web/src/features/settings/SettingsDetail.tsx web/src/features/settings/SettingsSession.test.tsx
@@ -287,7 +287,7 @@ EOF
 - Consumes: the captions and control rules from Task 1 and the spec. No code imports these files.
 - Produces: `docs/config.md` and `docs/config-ui.md`. The README Settings bullet ends with the new sentence.
 
-- [ ] **Step 1: Write the key catalog**
+- [x] **Step 1: Write the key catalog**
 
 Create `docs/config.md`:
 
@@ -348,7 +348,7 @@ Create `docs/config.md`:
 `standard` 是标宽，`wide` 是较宽，`full` 是全宽。缺失或无法识别时读成 `wide`。
 ```
 
-- [ ] **Step 2: Write the control standard**
+- [x] **Step 2: Write the control standard**
 
 Create `docs/config-ui.md`:
 
@@ -367,7 +367,7 @@ Create `docs/config-ui.md`:
 
 ## 短枚举
 
-2 到 4 个短选项，并且这几个词放得进一行时，排成一行分段。选中段使用选中底色。语义是单选。现在用于预览宽度：标宽、较宽、全宽。点一项立刻生效。
+2 到 4 个短选项，并且这几个词放得进一行时，排成一行分段。选中段使用选中底色，悬停不会盖住它。语义是单选。键盘焦点落在当前段上。现在用于预览宽度：标宽、较宽、全宽。点一项立刻生效。
 
 几个词放不进一行，或选项多于 4 个时，不用竖排单选，改用下拉。放不进一行由写配置的人判断，界面不做运行时测量。
 
@@ -390,7 +390,7 @@ Create `docs/config-ui.md`:
 新增或修改配置项时，在同一次改动中更新 `docs/config.md`。只有新出现一种控件类型时，才修改本文。
 ```
 
-- [ ] **Step 3: Point the README at the catalog**
+- [x] **Step 3: Point the README at the catalog**
 
 In `README.md`, replace the end of the Settings bullet. The old ending is:
 
@@ -406,7 +406,7 @@ The port field shows the file value; `--port` still wins for the current process
 
 Do not edit the status-bar paragraph.
 
-- [ ] **Step 4: Check the docs**
+- [x] **Step 4: Check the docs**
 
 Run from the repo root:
 
@@ -420,7 +420,7 @@ rg -n "SettingsDetail|h-control|rounded-control|bg-selected" docs/config-ui.md d
 
 Expected: the first four commands print matches. The caption command prints all five sentences. The last command prints no matches.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add docs/config.md docs/config-ui.md README.md
