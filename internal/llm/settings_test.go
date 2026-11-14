@@ -1,0 +1,126 @@
+package llm
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestLoadMissingFiles(t *testing.T) {
+	root := t.TempDir()
+	got, err := LoadSettings(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Protocol != ProtocolOpenAI || got.KeyConfigured || got.DisplayName != "" || got.DefaultModel != "" || len(got.Models) != 0 {
+		t.Fatalf("%+v", got)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".mino", "llm.toml")); !os.IsNotExist(err) {
+		t.Fatal("load created llm.toml")
+	}
+	_, apiErr := ReadSnapshot(root)
+	if apiErr == nil || apiErr.Status != 400 || apiErr.Message != "尚未填写 API 地址" {
+		t.Fatalf("snapshot: %v", apiErr)
+	}
+}
+
+func TestSaveOmitsKeyAndSetsMode(t *testing.T) {
+	root := t.TempDir()
+	req := SaveRequest{
+		DisplayName: " DeepSeek ", BaseURL: "https://api.deepseek.com/v1/", Protocol: ProtocolOpenAI,
+		Models: []Model{{ID: " deepseek-chat ", Name: " DeepSeek Chat "}}, DefaultModel: "deepseek-chat",
+		KeyOp: KeyReplace, Key: " sk-test ",
+	}
+	got, err := SaveSettings(root, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.KeyConfigured || got.DisplayName != "DeepSeek" || got.BaseURL != "https://api.deepseek.com/v1" || got.Models[0].Name != "DeepSeek Chat" {
+		t.Fatalf("%+v", got)
+	}
+	raw, err := os.ReadFile(filepath.Join(root, ".mino", "llm.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "sk-test") {
+		t.Fatalf("toml contains the key: %s", raw)
+	}
+	info, err := os.Stat(filepath.Join(root, ".mino", "llm-key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("mode %o", info.Mode().Perm())
+	}
+	snap, apiErr := ReadSnapshot(root)
+	if apiErr != nil || snap.Key != "sk-test" || snap.DefaultModel != "deepseek-chat" {
+		t.Fatalf("snap=%+v err=%v", snap, apiErr)
+	}
+}
+
+func TestKeyOps(t *testing.T) {
+	root := t.TempDir()
+	base := SaveRequest{DisplayName: "N", BaseURL: "https://example.com/v1", Protocol: ProtocolOpenAI, KeyOp: KeyReplace, Key: "one"}
+	if _, err := SaveSettings(root, base); err != nil {
+		t.Fatal(err)
+	}
+	base.KeyOp = KeyKeep
+	base.Key = ""
+	got, err := SaveSettings(root, base)
+	if err != nil || !got.KeyConfigured {
+		t.Fatal(got, err)
+	}
+	base.KeyOp = KeyClear
+	got, err = SaveSettings(root, base)
+	if err != nil || got.KeyConfigured {
+		t.Fatal(got, err)
+	}
+	if _, statErr := os.Stat(filepath.Join(root, ".mino", "llm-key")); !os.IsNotExist(statErr) {
+		t.Fatal("key file remains")
+	}
+}
+
+func TestSaveValidation(t *testing.T) {
+	root := t.TempDir()
+	cases := []struct {
+		name string
+		req  SaveRequest
+		want string
+	}{
+		{"name", SaveRequest{BaseURL: "https://a.example", Protocol: ProtocolOpenAI}, "显示名不能为空"},
+		{"url", SaveRequest{DisplayName: "N", BaseURL: "ftp://a.example", Protocol: ProtocolOpenAI}, "API 地址无效"},
+		{"protocol", SaveRequest{DisplayName: "N", BaseURL: "https://a.example", Protocol: "nope"}, "协议无效"},
+		{"id", SaveRequest{DisplayName: "N", BaseURL: "https://a.example", Protocol: ProtocolOpenAI, Models: []Model{{ID: "a b", Name: "A"}}, DefaultModel: "a b"}, "模型 ID 无效"},
+		{"model name", SaveRequest{DisplayName: "N", BaseURL: "https://a.example", Protocol: ProtocolOpenAI, Models: []Model{{ID: "a", Name: "  "}}, DefaultModel: "a"}, "模型名称不能为空"},
+		{"dup", SaveRequest{DisplayName: "N", BaseURL: "https://a.example", Protocol: ProtocolOpenAI, Models: []Model{{ID: "a", Name: "A"}, {ID: "a", Name: "B"}}, DefaultModel: "a"}, "模型 ID 不能重复"},
+		{"default", SaveRequest{DisplayName: "N", BaseURL: "https://a.example", Protocol: ProtocolOpenAI, Models: []Model{{ID: "a", Name: "A"}}, DefaultModel: "b"}, "默认模型无效"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := SaveSettings(root, tc.req)
+			api, ok := err.(*Error)
+			if !ok || api.Status != 400 || api.Message != tc.want {
+				t.Fatalf("got %#v", err)
+			}
+		})
+	}
+	if _, err := os.Stat(filepath.Join(root, ".mino", "llm.toml")); !os.IsNotExist(err) {
+		t.Fatal("invalid save created a file")
+	}
+}
+
+func TestSnapshotChecks(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, ".mino")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "llm.toml"), []byte("port = [\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := ReadSnapshot(root)
+	if err == nil || err.Status != 500 || err.Message != "无法读取模型配置" {
+		t.Fatalf("%v", err)
+	}
+}
