@@ -1,6 +1,6 @@
 # 配置项
 
-工作区配置在 `<dir>/.mino/config.toml`。设置里的「预览」和「工作区」编辑下面这些键。
+工作区配置在 `<dir>/.mino/config.toml`。设置里的「预览」和「工作区」编辑下面这些键。「模型」写在 `docs/llm.md`。
 
 ## name
 
