@@ -43,6 +43,7 @@
   --mino-height-activity: 40px;
   --mino-height-header: 28px;
   --mino-height-control: 22px;
+  --mino-height-settings: 30px;
   --mino-height-row: 22px;
   --mino-height-row-lg: 28px;
   --mino-height-status: 22px;
@@ -106,6 +107,7 @@
   --spacing-activity: var(--mino-height-activity);
   --spacing-header: var(--mino-height-header);
   --spacing-control: var(--mino-height-control);
+  --spacing-settings: var(--mino-height-settings);
   --spacing-row: var(--mino-height-row);
   --spacing-row-lg: var(--mino-height-row-lg);
   --spacing-status: var(--mino-height-status);
