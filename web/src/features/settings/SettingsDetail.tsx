@@ -68,7 +68,7 @@ export function SettingsDetail({
               <p role="alert">{session.llmError}</p>
               <button
                 type="button"
-                className="mino-chrome-button mt-2 h-control rounded-control border border-line px-2"
+                className="mino-chrome-button mt-2 h-settings w-fit rounded-control border border-line px-2.5"
                 onClick={session.onLLMRetry}
               >
                 重试
@@ -83,7 +83,7 @@ export function SettingsDetail({
               <p role="alert">{session.loadError}</p>
               <button
                 type="button"
-                className="mino-chrome-button mt-2 h-control rounded-control border border-line px-2"
+                className="mino-chrome-button mt-2 h-settings w-fit rounded-control border border-line px-2.5"
                 onClick={session.onRetry}
               >
                 重试
