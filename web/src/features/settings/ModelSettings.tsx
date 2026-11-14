@@ -93,62 +93,68 @@ export function ModelSettings() {
           onChange={(event) => session.editKey(event.target.value)}
         />
       </SettingsField>
-      <div className="flex flex-col gap-2">
-        <div>模型</div>
+      <div className="flex flex-col gap-3">
+        <div className="text-body text-fg">模型</div>
         {session.modelRows.map((row, index) => (
-          <div key={row.key} className="flex flex-wrap items-center gap-2">
-            <label className="flex items-center gap-1">
-              模型 ID
-              <input
-                className="h-settings rounded-control border border-line bg-canvas px-2"
-                value={row.id}
+          <div key={row.key} className="rounded-[8px] border border-split bg-subtle p-3">
+            <div className="grid grid-cols-1 gap-2 @min-[560px]:grid-cols-2 @min-[560px]:gap-3">
+              <label className="flex flex-col gap-2 text-body text-fg">
+                模型 ID
+                <input
+                  className="h-settings w-full rounded-control border border-line bg-canvas px-2.5"
+                  value={row.id}
+                  disabled={session.modelSaving}
+                  onChange={(event) => session.editModelId(index, event.target.value)}
+                />
+              </label>
+              <label className="flex flex-col gap-2 text-body text-fg">
+                名称
+                <input
+                  className="h-settings w-full rounded-control border border-line bg-canvas px-2.5"
+                  value={row.name}
+                  disabled={session.modelSaving}
+                  onChange={(event) => session.editModelName(index, event.target.value)}
+                />
+              </label>
+            </div>
+            <div className="mt-2 flex gap-2">
+              <label
+                className={`mino-segment flex h-settings w-fit items-center rounded-control border border-line px-2.5 ${
+                  index === session.defaultModelIndex ? "mino-selected" : ""
+                }`}
+              >
+                <input
+                  className="sr-only"
+                  type="radio"
+                  name="llm-default-model"
+                  checked={index === session.defaultModelIndex}
+                  disabled={session.modelSaving}
+                  onChange={() => session.selectDefaultModel(index)}
+                />
+                默认
+              </label>
+              <button
+                type="button"
+                className="mino-chrome-button h-settings w-fit rounded-control border border-line px-2.5"
                 disabled={session.modelSaving}
-                onChange={(event) => session.editModelId(index, event.target.value)}
-              />
-            </label>
-            <label className="flex items-center gap-1">
-              名称
-              <input
-                className="h-settings rounded-control border border-line bg-canvas px-2"
-                value={row.name}
-                disabled={session.modelSaving}
-                onChange={(event) => session.editModelName(index, event.target.value)}
-              />
-            </label>
-            <label
-              className={`mino-segment flex items-center px-2 ${
-                index === session.defaultModelIndex ? "mino-selected" : ""
-              }`}
-            >
-              <input
-                className="sr-only"
-                type="radio"
-                name="llm-default-model"
-                checked={index === session.defaultModelIndex}
-                disabled={session.modelSaving}
-                onChange={() => session.selectDefaultModel(index)}
-              />
-              默认
-            </label>
-            <button
-              type="button"
-              className="mino-chrome-button h-settings w-fit rounded-control border border-line px-2"
-              disabled={session.modelSaving}
-              onClick={() => session.deleteModel(index)}
-            >
-              删除
-            </button>
+                onClick={() => session.deleteModel(index)}
+              >
+                删除
+              </button>
+            </div>
           </div>
         ))}
         <button
           type="button"
-          className="mino-chrome-button h-settings w-fit rounded-control border border-line px-2"
+          className="mino-chrome-button h-settings w-fit rounded-control border border-line px-2.5"
           disabled={session.modelSaving}
           onClick={session.addModel}
         >
           添加模型
         </button>
-        <p className="text-caption text-muted">每条包含模型 ID 和显示名。对话使用标为默认的那一条。</p>
+        <p className="text-caption text-muted">
+          每条包含模型 ID 和显示名。对话使用标为默认的那一条。
+        </p>
       </div>
       <div className="flex flex-col gap-1">
         <button

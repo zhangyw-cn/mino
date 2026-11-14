@@ -666,4 +666,36 @@ describe("SettingsSession", () => {
     expect(column?.className).toContain("mx-auto");
     expect(column?.className).toContain("w-[min(800px,calc(100%-48px))]");
   });
+
+  it("lays a model id beside its name inside one block", async () => {
+    const user = userEvent.setup();
+    const view = render(
+      <SessionTree
+        llm={{
+          ...emptyLLM,
+          displayName: "助手",
+          baseUrl: "https://api.example.com/v1",
+          keyConfigured: false,
+          defaultModel: "claude-sonnet-4-5",
+          models: [{ id: "claude-sonnet-4-5", name: "Sonnet" }],
+        }}
+      />,
+    );
+    await user.click(view.getByRole("button", { name: "模型" }));
+    const id = view.getByRole("textbox", { name: "模型 ID" });
+    const name = view.getByRole("textbox", { name: "名称" });
+    const pair = id.parentElement?.parentElement;
+    expect(pair?.className).toContain("grid-cols-1");
+    expect(pair?.className).toContain("gap-2");
+    expect(pair?.className).toContain("@min-[560px]:grid-cols-2");
+    expect(pair?.className).toContain("@min-[560px]:gap-3");
+    expect(pair?.contains(name)).toBe(true);
+    const block = pair?.parentElement;
+    expect(block?.className).toContain("bg-subtle");
+    expect(block?.className).toContain("border-split");
+    expect(block?.className).toContain("rounded-[8px]");
+    expect(block?.className).toContain("p-3");
+    expect(block?.contains(view.getByRole("radio", { name: "默认" }))).toBe(true);
+    expect(block?.contains(view.getByRole("button", { name: "删除" }))).toBe(true);
+  });
 });
