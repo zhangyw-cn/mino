@@ -55,6 +55,64 @@ export async function patchConfig(
   return toWorkspaceConfig((await response.json()) as ConfigResponse);
 }
 
+export type LLMModel = {
+  id: string;
+  name: string;
+};
+
+export type LLMSettings = {
+  displayName: string;
+  baseUrl: string;
+  protocol: string;
+  keyConfigured: boolean;
+  defaultModel: string;
+  models: LLMModel[];
+};
+
+export type LLMSaveBody = {
+  displayName: string;
+  baseUrl: string;
+  protocol: string;
+  defaultModel: string;
+  models: LLMModel[];
+  apiKey?: string | null;
+};
+
+function toLLMSettings(body: Partial<LLMSettings> | null | undefined): LLMSettings {
+  return {
+    displayName: body?.displayName ?? "",
+    baseUrl: body?.baseUrl ?? "",
+    protocol: body?.protocol || "openai-completions",
+    keyConfigured: body?.keyConfigured === true,
+    defaultModel: body?.defaultModel ?? "",
+    models: Array.isArray(body?.models) ? body.models : [],
+  };
+}
+
+export async function fetchLLMSettings(signal?: AbortSignal): Promise<LLMSettings> {
+  const response = await fetch("/api/dev/llm/settings", { signal });
+  if (!response.ok) throw await configError(response);
+  return toLLMSettings((await response.json()) as LLMSettings);
+}
+
+export async function putLLMSettings(body: LLMSaveBody): Promise<LLMSettings> {
+  const payload: Record<string, unknown> = {
+    displayName: body.displayName,
+    baseUrl: body.baseUrl,
+    protocol: body.protocol,
+    defaultModel: body.defaultModel,
+    models: body.models,
+  };
+  if (Object.prototype.hasOwnProperty.call(body, "apiKey")) payload.apiKey = body.apiKey;
+  const response = await fetch("/api/dev/llm/settings", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) throw await configError(response);
+  return toLLMSettings((await response.json()) as LLMSettings);
+}
+
 export type TreeNode = {
   name: string;
   path: string;

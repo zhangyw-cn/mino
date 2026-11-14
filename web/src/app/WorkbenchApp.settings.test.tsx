@@ -55,6 +55,18 @@ function stubApis(hooks?: {
     if (url.includes("/api/config")) {
       return Promise.resolve(hooks?.configGet?.() ?? json(config));
     }
+    if (url.includes("/api/dev/llm/settings") && method === "GET") {
+      return Promise.resolve(
+        json({
+          displayName: "",
+          baseUrl: "",
+          protocol: "openai-completions",
+          keyConfigured: false,
+          defaultModel: "",
+          models: [],
+        }),
+      );
+    }
     return Promise.resolve(new Response("no", { status: 404 }));
   });
   return calls;

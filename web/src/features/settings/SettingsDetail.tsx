@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { WIDTH_LABELS, type PreviewWidth } from "../../lib/preview-width";
+import { ModelSettings } from "./ModelSettings";
 import { useSettingsSession } from "./SettingsSession";
 
 const WIDTHS: PreviewWidth[] = ["standard", "wide", "full"];
@@ -38,7 +39,8 @@ export function SettingsDetail({
   concealed,
 }: SettingsDetailProps) {
   const session = useSettingsSession();
-  const title = session.category === "preview" ? "预览" : "工作区";
+  const title =
+    session.category === "preview" ? "预览" : session.category === "workspace" ? "工作区" : "模型";
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-canvas" hidden={concealed} inert={concealed}>
@@ -76,6 +78,23 @@ export function SettingsDetail({
             <p className="text-caption text-muted">立刻用于所有 Markdown 文件。</p>
             {widthError ? <p role="alert">{widthError}</p> : null}
           </div>
+        ) : session.category === "model" ? (
+          !session.llm ? (
+            session.llmError ? (
+              <div className="px-3 py-2 text-ui text-fg">
+                <p role="alert">{session.llmError}</p>
+                <button
+                  type="button"
+                  className="mino-chrome-button mt-2 h-control rounded-control border border-line px-2"
+                  onClick={session.onLLMRetry}
+                >
+                  重试
+                </button>
+              </div>
+            ) : null
+          ) : (
+            <ModelSettings />
+          )
         ) : !session.workspace ? (
           session.loadError ? (
             <div className="px-3 py-2 text-ui text-fg">

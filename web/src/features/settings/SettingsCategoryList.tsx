@@ -3,6 +3,7 @@ import { useSettingsSession, type SettingsCategory } from "./SettingsSession";
 const CATEGORIES: { id: SettingsCategory; label: string }[] = [
   { id: "preview", label: "预览" },
   { id: "workspace", label: "工作区" },
+  { id: "model", label: "模型" },
 ];
 
 export function SettingsCategoryList() {

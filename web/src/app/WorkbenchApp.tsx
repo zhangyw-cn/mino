@@ -16,11 +16,15 @@ import {
   ancestorPaths,
   collectDirPaths,
   fetchConfig,
+  fetchLLMSettings,
   fetchMeta,
   fetchTree,
   flattenFiles,
   patchConfig,
   pruneExpandedPaths,
+  putLLMSettings,
+  type LLMSaveBody,
+  type LLMSettings,
   type TreeNode,
   type WorkspaceConfig,
 } from "../lib/api";
@@ -79,11 +83,16 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
   const [widthError, setWidthError] = useState<string | null>(null);
   const [workspace, setWorkspace] = useState<WorkspaceConfig | null>(null);
   const [configError, setConfigError] = useState<string | null>(null);
+  const [llm, setLLM] = useState<LLMSettings | null>(null);
+  const [llmError, setLLMError] = useState<string | null>(null);
   const [sidebarView, setSidebarView] = useState<"explorer" | "settings">("explorer");
   const widthRequest = useRef(0);
   const loadRequest = useRef(0);
   const saveRequest = useRef(0);
   const configPending = useRef(false);
+  const llmRequest = useRef(0);
+  const llmSaveRequest = useRef(0);
+  const llmEpoch = useRef(0);
   const [openSignal, setOpenSignal] = useState<PreviewOpenSignal>(() => ({
     path: "",
     force: false,
@@ -207,6 +216,29 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
     setWorkspace(cfg);
   }, []);
 
+  const loadLLM = useCallback(async () => {
+    const request = ++llmRequest.current;
+    const epoch = llmEpoch.current;
+    try {
+      const next = await fetchLLMSettings();
+      if (llmRequest.current !== request || llmEpoch.current !== epoch) return;
+      setLLM(next);
+      setLLMError(null);
+    } catch (error) {
+      if (llmRequest.current !== request || llmEpoch.current !== epoch) return;
+      setLLMError(error instanceof Error ? error.message : "无法读取模型配置");
+    }
+  }, []);
+
+  const saveModel = useCallback(async (body: LLMSaveBody) => {
+    const request = ++llmSaveRequest.current;
+    llmEpoch.current += 1;
+    const epoch = llmEpoch.current;
+    const next = await putLLMSettings(body);
+    if (llmSaveRequest.current !== request || llmEpoch.current !== epoch) return;
+    setLLM(next);
+  }, []);
+
   const openQuickOpen = useCallback(() => {
     setQuickOpenOpen(true);
     setQuickOpenFocusToken((token) => token + 1);
@@ -314,18 +346,16 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
         setSidebarCollapsed(true);
         return;
       }
-      if (
-        view === "settings" &&
-        sidebarView !== "settings" &&
-        workspace === null &&
-        !configPending.current
-      ) {
-        void loadConfig();
+      if (view === "settings" && sidebarView !== "settings") {
+        if (workspace === null && !configPending.current) {
+          void loadConfig();
+        }
+        void loadLLM();
       }
       setSidebarView(view);
       setSidebarCollapsed(false);
     },
-    [loadConfig, sidebarCollapsed, sidebarView, workspace],
+    [loadConfig, loadLLM, sidebarCollapsed, sidebarView, workspace],
   );
 
   const getPreviewWindow = useCallback(
@@ -401,6 +431,10 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
         loadError={configError}
         onRetry={() => void loadConfig()}
         onSave={saveWorkspace}
+        llm={llm}
+        llmError={llmError}
+        onLLMRetry={() => void loadLLM()}
+        onSaveModel={saveModel}
       >
         <main className={`grid min-h-0 flex-1 ${gridCols}`}>
           <nav

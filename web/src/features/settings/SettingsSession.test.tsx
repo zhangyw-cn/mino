@@ -15,6 +15,18 @@ const workspace: WorkspaceConfig = {
   previewWidth: "wide",
 };
 
+const emptyLLM = {
+  displayName: "",
+  baseUrl: "",
+  protocol: "openai-completions",
+  keyConfigured: false,
+  defaultModel: "",
+  models: [] as { id: string; name: string }[],
+};
+
+const modelIdle = "保存后，下次对话即生效。";
+const modelSaved = "已保存。下次对话即生效。";
+
 afterEach(() => {
   cleanup();
 });
@@ -28,6 +40,10 @@ function SessionTree({
   onPreviewWidthChange = () => {},
   onRetry = () => {},
   onSave = () => Promise.resolve(),
+  llm = emptyLLM,
+  llmError = null,
+  onLLMRetry = () => {},
+  onSaveModel = () => Promise.resolve(),
 }: {
   active?: boolean;
   workspace?: WorkspaceConfig | null;
@@ -37,6 +53,17 @@ function SessionTree({
   onPreviewWidthChange?: (width: "standard" | "wide" | "full") => void;
   onRetry?: () => void;
   onSave?: () => Promise<void>;
+  llm?: typeof emptyLLM | null;
+  llmError?: string | null;
+  onLLMRetry?: () => void;
+  onSaveModel?: (body: {
+    displayName: string;
+    baseUrl: string;
+    protocol: string;
+    defaultModel: string;
+    models: { id: string; name: string }[];
+    apiKey?: string | null;
+  }) => Promise<void>;
 }) {
   return (
     <SettingsSession
@@ -45,6 +72,10 @@ function SessionTree({
       loadError={loadError}
       onRetry={onRetry}
       onSave={onSave}
+      llm={llm}
+      llmError={llmError}
+      onLLMRetry={onLLMRetry}
+      onSaveModel={onSaveModel}
     >
       <SettingsCategoryList />
       <SettingsDetail
@@ -287,5 +318,282 @@ describe("SettingsSession", () => {
     expect(view.getByText("0 到 65535。0 表示启动时自选。")).toBeTruthy();
     expect(view.getAllByText("非本机地址会把工作台暴露到网络上。")).toHaveLength(1);
     expect(view.getByText("每行一条 glob。空行会丢掉。")).toBeTruthy();
+  });
+
+  it("lists 模型 after 工作区 and keeps the key box empty", async () => {
+    const user = userEvent.setup();
+    const view = render(<SessionTree llm={emptyLLM} />);
+    const preview = view.getByRole("button", { name: "预览" });
+    const workspaceButton = view.getByRole("button", { name: "工作区" });
+    const modelButton = view.getByRole("button", { name: "模型" });
+    expect(
+      preview.compareDocumentPosition(workspaceButton) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      workspaceButton.compareDocumentPosition(modelButton) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(preview).toHaveAttribute("aria-current", "true");
+
+    await user.click(modelButton);
+    expect(modelButton).toHaveAttribute("aria-current", "true");
+    expect(view.getByText("模型", { selector: "span" })).toBeTruthy();
+    const key = view.getByLabelText("API 密钥");
+    expect(key).toHaveValue("");
+    expect(key).toHaveAttribute("type", "password");
+    expect(key).toHaveAttribute("autocomplete", "new-password");
+    expect(view.getByText("未填写")).toBeTruthy();
+    expect(view.queryByRole("button", { name: "清除密钥" })).toBeNull();
+    expect(view.getByRole("status")).toHaveTextContent(modelIdle);
+    expect(view.getByRole("radio", { name: "OpenAI" })).toBeChecked();
+    expect(view.getByRole("radiogroup", { name: "协议" })).toBeTruthy();
+    expect(view.getByText("这套连接在设置里的名字。")).toBeTruthy();
+    expect(view.getByText("OpenAI 兼容填到 /v1。Anthropic 填源站根。")).toBeTruthy();
+    expect(view.getByText("OpenAI 走 Chat Completions。Anthropic 走 Messages。")).toBeTruthy();
+    expect(view.getByText("只写在本机。留空表示不修改。")).toBeTruthy();
+    expect(view.getByText("每条包含模型 ID 和显示名。对话使用标为默认的那一条。")).toBeTruthy();
+    for (const caption of [
+      "这套连接在设置里的名字。",
+      "OpenAI 兼容填到 /v1。Anthropic 填源站根。",
+      "OpenAI 走 Chat Completions。Anthropic 走 Messages。",
+      "只写在本机。留空表示不修改。",
+      "每条包含模型 ID 和显示名。对话使用标为默认的那一条。",
+    ]) {
+      expect(view.getByText(caption).className).toContain("text-caption");
+      expect(view.getByText(caption).className).toContain("text-muted");
+    }
+  });
+
+  it("sends a typed key and shows the saved sentence", async () => {
+    const user = userEvent.setup();
+    const onSaveModel = vi.fn().mockResolvedValue(undefined);
+    const view = render(<SessionTree llm={emptyLLM} onSaveModel={onSaveModel} />);
+    await user.click(view.getByRole("button", { name: "模型" }));
+    await user.type(view.getByLabelText("API 密钥"), "sk-test");
+    await user.click(view.getByRole("button", { name: "保存" }));
+    expect(onSaveModel).toHaveBeenCalledWith({
+      displayName: "",
+      baseUrl: "",
+      protocol: "openai-completions",
+      defaultModel: "",
+      models: [],
+      apiKey: "sk-test",
+    });
+    expect(view.getByRole("status")).toHaveTextContent(modelSaved);
+  });
+
+  it("sends apiKey null when a configured key is cleared", async () => {
+    const user = userEvent.setup();
+    const onSaveModel = vi.fn().mockResolvedValue(undefined);
+    const view = render(
+      <SessionTree llm={{ ...emptyLLM, keyConfigured: true }} onSaveModel={onSaveModel} />,
+    );
+    await user.click(view.getByRole("button", { name: "模型" }));
+    expect(view.getByLabelText("API 密钥")).toHaveValue("");
+    expect(view.getByText("已填写")).toBeTruthy();
+    await user.click(view.getByRole("button", { name: "清除密钥" }));
+    expect(view.queryByRole("button", { name: "清除密钥" })).toBeNull();
+    expect(view.getByText("保存后删除密钥")).toBeTruthy();
+    await user.click(view.getByRole("button", { name: "保存" }));
+    expect(onSaveModel).toHaveBeenCalledWith({
+      displayName: "",
+      baseUrl: "",
+      protocol: "openai-completions",
+      defaultModel: "",
+      models: [],
+      apiKey: null,
+    });
+  });
+
+  it("omits apiKey when the key box stays blank", async () => {
+    const user = userEvent.setup();
+    const onSaveModel = vi.fn().mockResolvedValue(undefined);
+    const view = render(<SessionTree llm={emptyLLM} onSaveModel={onSaveModel} />);
+    await user.click(view.getByRole("button", { name: "模型" }));
+    await user.click(view.getByRole("button", { name: "保存" }));
+    expect(onSaveModel).toHaveBeenCalledWith({
+      displayName: "",
+      baseUrl: "",
+      protocol: "openai-completions",
+      defaultModel: "",
+      models: [],
+    });
+    const sent = onSaveModel.mock.calls[0][0] as Record<string, unknown>;
+    expect(sent).not.toHaveProperty("apiKey");
+  });
+
+  it("does not save a row that has only an id", async () => {
+    const user = userEvent.setup();
+    const onSaveModel = vi.fn().mockResolvedValue(undefined);
+    const view = render(<SessionTree llm={emptyLLM} onSaveModel={onSaveModel} />);
+    await user.click(view.getByRole("button", { name: "模型" }));
+    await user.click(view.getByRole("button", { name: "添加模型" }));
+    await user.type(view.getByRole("textbox", { name: "模型 ID" }), "only-id");
+    await user.click(view.getByRole("button", { name: "保存" }));
+    expect(onSaveModel).not.toHaveBeenCalled();
+    expect(view.getByRole("status")).toHaveTextContent("模型 ID 和名称都要填写");
+  });
+
+  it("selects the first model and moves the default when that row is deleted", async () => {
+    const user = userEvent.setup();
+    const view = render(<SessionTree llm={emptyLLM} />);
+    await user.click(view.getByRole("button", { name: "模型" }));
+    await user.click(view.getByRole("button", { name: "添加模型" }));
+    expect(view.getByRole("radio", { name: "默认" })).toBeChecked();
+    await user.click(view.getByRole("button", { name: "添加模型" }));
+    const radios = view.getAllByRole("radio", { name: "默认" });
+    expect(radios[0]).toBeChecked();
+    expect(radios[1]).not.toBeChecked();
+    await user.click(view.getAllByRole("button", { name: "删除" })[0]);
+    expect(view.getByRole("radio", { name: "默认" })).toBeChecked();
+    await user.click(view.getByRole("button", { name: "删除" }));
+    expect(view.queryByRole("radio", { name: "默认" })).toBeNull();
+  });
+
+  it("keeps the model draft independent of the workspace draft", async () => {
+    const user = userEvent.setup();
+    const view = render(<SessionTree llm={{ ...emptyLLM, displayName: "conn" }} />);
+    await user.click(view.getByRole("button", { name: "模型" }));
+    await user.type(view.getByRole("textbox", { name: "显示名" }), "x");
+    await user.click(view.getByRole("button", { name: "工作区" }));
+    await user.type(view.getByRole("textbox", { name: "名称" }), "y");
+    await user.click(view.getByRole("button", { name: "模型" }));
+    expect(view.getByRole("textbox", { name: "显示名" })).toHaveValue("connx");
+    await user.click(view.getByRole("button", { name: "工作区" }));
+    expect(view.getByRole("textbox", { name: "名称" })).toHaveValue("demoy");
+  });
+
+  it("resets the model draft only when the session goes inactive", async () => {
+    const user = userEvent.setup();
+    const view = render(<SessionTree llm={emptyLLM} />);
+    await user.click(view.getByRole("button", { name: "模型" }));
+    await user.type(view.getByRole("textbox", { name: "显示名" }), "x");
+    view.rerender(<SessionTree active llm={emptyLLM} />);
+    expect(view.getByRole("button", { name: "模型" })).toHaveAttribute("aria-current", "true");
+    expect(view.getByRole("textbox", { name: "显示名" })).toHaveValue("x");
+
+    view.rerender(<SessionTree active={false} llm={emptyLLM} />);
+    view.rerender(<SessionTree active llm={emptyLLM} />);
+    expect(view.getByRole("button", { name: "预览" })).toHaveAttribute("aria-current", "true");
+    await user.click(view.getByRole("button", { name: "模型" }));
+    expect(view.getByRole("textbox", { name: "显示名" })).toHaveValue("");
+    expect(view.getByRole("status")).toHaveTextContent(modelIdle);
+  });
+
+  it("keeps a typed model draft when a newer snapshot arrives", async () => {
+    const user = userEvent.setup();
+    const view = render(<SessionTree llm={{ ...emptyLLM, displayName: "conn" }} />);
+    await user.click(view.getByRole("button", { name: "模型" }));
+    await user.type(view.getByRole("textbox", { name: "显示名" }), "x");
+    view.rerender(<SessionTree llm={{ ...emptyLLM, displayName: "saved" }} />);
+    expect(view.getByRole("textbox", { name: "显示名" })).toHaveValue("connx");
+  });
+
+  it("copies an untouched model form from a newer snapshot", async () => {
+    const user = userEvent.setup();
+    const view = render(<SessionTree llm={{ ...emptyLLM, displayName: "conn" }} />);
+    await user.click(view.getByRole("button", { name: "模型" }));
+    view.rerender(
+      <SessionTree
+        llm={{
+          ...emptyLLM,
+          displayName: "saved",
+          baseUrl: "https://example.test/v1",
+          protocol: "anthropic-messages",
+          keyConfigured: true,
+          models: [{ id: "a", name: "A" }],
+          defaultModel: "a",
+        }}
+      />,
+    );
+    expect(view.getByRole("textbox", { name: "显示名" })).toHaveValue("saved");
+    expect(view.getByRole("textbox", { name: "API 地址" })).toHaveValue("https://example.test/v1");
+    expect(view.getByRole("radio", { name: "Anthropic" })).toBeChecked();
+    expect(view.getByLabelText("API 密钥")).toHaveValue("");
+    expect(view.getByText("已填写")).toBeTruthy();
+    expect(view.getByRole("textbox", { name: "模型 ID" })).toHaveValue("a");
+    expect(view.getByRole("textbox", { name: "名称" })).toHaveValue("A");
+    expect(view.getByRole("radio", { name: "默认" })).toBeChecked();
+  });
+
+  it("shows a model load error only on 模型", async () => {
+    const user = userEvent.setup();
+    const onLLMRetry = vi.fn();
+    const view = render(
+      <SessionTree llm={null} llmError="无法读取模型配置" onLLMRetry={onLLMRetry} />,
+    );
+    expect(view.queryByRole("alert")).toBeNull();
+    await user.click(view.getByRole("button", { name: "工作区" }));
+    expect(view.getByRole("textbox", { name: "名称" })).toHaveValue("demo");
+    expect(view.queryByText("无法读取模型配置")).toBeNull();
+    await user.click(view.getByRole("button", { name: "模型" }));
+    expect(view.getByRole("alert")).toHaveTextContent("无法读取模型配置");
+    expect(view.queryByRole("textbox", { name: "显示名" })).toBeNull();
+    await user.click(view.getByRole("button", { name: "重试" }));
+    expect(onLLMRetry).toHaveBeenCalledOnce();
+  });
+
+  it("shows the model save error message", async () => {
+    const user = userEvent.setup();
+    const onSaveModel = vi.fn().mockRejectedValue(new Error("显示名不能为空"));
+    const view = render(<SessionTree onSaveModel={onSaveModel} />);
+    await user.click(view.getByRole("button", { name: "模型" }));
+    await user.click(view.getByRole("button", { name: "保存" }));
+    expect(view.getByRole("status")).toHaveTextContent("显示名不能为空");
+  });
+
+  it("disables only the model controls while a model save is in flight", async () => {
+    const user = userEvent.setup();
+    let finish: () => void = () => {};
+    const onSaveModel = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const view = render(<SessionTree onSaveModel={onSaveModel} />);
+    await user.click(view.getByRole("button", { name: "模型" }));
+    await user.click(view.getByRole("button", { name: "添加模型" }));
+    await user.click(view.getByRole("button", { name: "保存" }));
+    expect(view.getByRole("textbox", { name: "显示名" })).toBeDisabled();
+    expect(view.getByRole("textbox", { name: "API 地址" })).toBeDisabled();
+    expect(view.getByRole("radio", { name: "OpenAI" })).toBeDisabled();
+    expect(view.getByRole("radio", { name: "Anthropic" })).toBeDisabled();
+    expect(view.getByLabelText("API 密钥")).toBeDisabled();
+    expect(view.getByRole("textbox", { name: "模型 ID" })).toBeDisabled();
+    expect(view.getByRole("textbox", { name: "名称" })).toBeDisabled();
+    expect(view.getByRole("radio", { name: "默认" })).toBeDisabled();
+    expect(view.getByRole("button", { name: "删除" })).toBeDisabled();
+    expect(view.getByRole("button", { name: "添加模型" })).toBeDisabled();
+    expect(view.getByRole("button", { name: "保存" })).toBeDisabled();
+
+    await user.click(view.getByRole("button", { name: "预览" }));
+    expect(view.getByRole("radio", { name: "较宽" })).toBeEnabled();
+    await user.click(view.getByRole("button", { name: "工作区" }));
+    expect(view.getByRole("textbox", { name: "名称" })).toBeEnabled();
+    expect(view.getByRole("button", { name: "保存" })).toBeEnabled();
+    finish();
+    await user.click(view.getByRole("button", { name: "模型" }));
+    await waitFor(() => expect(view.getByRole("textbox", { name: "显示名" })).toBeEnabled());
+  });
+
+  it("ignores a model save that fails after the session goes inactive", async () => {
+    const user = userEvent.setup();
+    let finish: (error: Error) => void = () => {};
+    const onSaveModel = vi.fn(
+      () =>
+        new Promise<void>((_resolve, reject) => {
+          finish = reject;
+        }),
+    );
+    const view = render(<SessionTree onSaveModel={onSaveModel} />);
+    await user.click(view.getByRole("button", { name: "模型" }));
+    await user.click(view.getByRole("button", { name: "保存" }));
+    view.rerender(<SessionTree active={false} onSaveModel={onSaveModel} />);
+    finish(new Error("显示名不能为空"));
+    view.rerender(<SessionTree active onSaveModel={onSaveModel} />);
+    await user.click(view.getByRole("button", { name: "模型" }));
+    expect(view.getByRole("textbox", { name: "显示名" })).toHaveValue("");
+    expect(view.getByRole("status")).not.toHaveTextContent("显示名不能为空");
+    expect(view.getByRole("status")).toHaveTextContent(modelIdle);
   });
 });
