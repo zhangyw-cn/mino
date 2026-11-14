@@ -131,7 +131,10 @@ describe("Workbench settings", () => {
     expect(aside.firstElementChild).toHaveTextContent("设置");
     expect(within(aside).queryByRole("button", { name: "Expand all" })).toBeNull();
     expect(within(aside).queryByRole("button", { name: "Collapse all" })).toBeNull();
-    expect(within(aside).getByRole("button", { name: "Collapse settings" })).toBeTruthy();
+    expect(within(aside).queryByRole("button", { name: "Collapse settings" })).toBeNull();
+    const collapseSettings = view.getByRole("button", { name: "Collapse settings" });
+    expect(aside.contains(collapseSettings)).toBe(false);
+    expect(view.getByRole("region", { name: "设置页" }).contains(collapseSettings)).toBe(true);
     const previewCategory = within(aside).getByRole("button", { name: "预览" });
     const workspaceCategory = within(aside).getByRole("button", { name: "工作区" });
     expect(
@@ -852,5 +855,21 @@ describe("Workbench settings", () => {
       expect(view.getByRole("status")).toHaveTextContent("已保存。下次对话即生效。");
     });
     expect(puts).toBe(2);
+  });
+
+  it("gives the settings nav a clamped track", async () => {
+    const user = userEvent.setup();
+    stubApis();
+    const view = render(<WorkbenchApp />);
+    const main = view.container.querySelector("main");
+    expect(main?.className).toContain(
+      "grid-cols-[var(--mino-height-activity)_min(var(--mino-sidebar-width),32vw)_1fr]",
+    );
+    await user.click(view.getByRole("button", { name: "设置" }));
+    expect(main?.className).toContain(
+      "grid-cols-[var(--mino-height-activity)_clamp(168px,calc(100%-var(--mino-height-activity)-320px),220px)_minmax(0,1fr)]",
+    );
+    await user.click(view.getByRole("button", { name: "Collapse settings" }));
+    expect(main?.className).toContain("grid-cols-[var(--mino-height-activity)_0px_1fr]");
   });
 });

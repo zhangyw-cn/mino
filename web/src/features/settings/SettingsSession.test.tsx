@@ -83,6 +83,7 @@ function SessionTree({
         onPreviewWidthChange={onPreviewWidthChange}
         widthError={widthError}
         concealed={concealed}
+        onCollapse={() => {}}
       />
     </SettingsSession>
   );

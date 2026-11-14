@@ -371,7 +371,9 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
 
   const gridCols = sidebarCollapsed
     ? "grid-cols-[var(--mino-height-activity)_0px_1fr]"
-    : "grid-cols-[var(--mino-height-activity)_min(var(--mino-sidebar-width),32vw)_1fr]";
+    : sidebarView === "settings"
+      ? "grid-cols-[var(--mino-height-activity)_clamp(168px,calc(100%-var(--mino-height-activity)-320px),220px)_minmax(0,1fr)]"
+      : "grid-cols-[var(--mino-height-activity)_min(var(--mino-sidebar-width),32vw)_1fr]";
   const settingsExpanded = sidebarView === "settings" && !sidebarCollapsed;
 
   const dirPaths = collectDirPaths(treeRoot);
@@ -484,50 +486,48 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
           >
             <div className="flex h-header shrink-0 items-center justify-between px-2 text-caption font-semibold uppercase tracking-[0.04em] text-muted">
               <span>{sidebarView === "settings" ? "设置" : "Explorer"}</span>
-              <div className="flex items-center">
-                {sidebarView === "explorer" ? (
-                  <>
-                    <button
-                      type="button"
-                      className="mino-icon-button grid size-6 place-items-center rounded-icon text-fg"
-                      aria-label="Expand all"
-                      title="Expand all"
-                      disabled={expandAllDisabled}
-                      onClick={expandAll}
-                    >
-                      <Icon name="expand-all" size={16} />
-                    </button>
-                    <button
-                      type="button"
-                      className="mino-icon-button grid size-6 place-items-center rounded-icon text-fg"
-                      aria-label="Collapse all"
-                      title="Collapse all"
-                      disabled={collapseAllDisabled}
-                      onClick={collapseAll}
-                    >
-                      <Icon name="collapse-all" size={16} />
-                    </button>
-                    <span className="mx-0.5 h-4 w-px bg-split" aria-hidden />
-                  </>
-                ) : null}
-                <button
-                  type="button"
-                  className="mino-icon-button grid size-6 place-items-center rounded-icon text-fg"
-                  aria-label={sidebarView === "settings" ? "Collapse settings" : "Collapse explorer"}
-                  title={sidebarView === "settings" ? "Collapse settings" : "Collapse explorer"}
-                  onClick={() => {
-                    const sidebarHasFocus =
-                      document.getElementById("sidebar")?.contains(document.activeElement) ?? false;
-                    collapseSidebar();
-                    if (!sidebarHasFocus) return;
-                    const button =
-                      sidebarView === "settings" ? settingsButtonRef.current : explorerButtonRef.current;
-                    button?.focus();
-                  }}
-                >
-                  <Icon name="collapse" size={16} />
-                </button>
-              </div>
+              {sidebarView === "explorer" ? (
+                <div className="flex items-center">
+                  <button
+                    type="button"
+                    className="mino-icon-button grid size-6 place-items-center rounded-icon text-fg"
+                    aria-label="Expand all"
+                    title="Expand all"
+                    disabled={expandAllDisabled}
+                    onClick={expandAll}
+                  >
+                    <Icon name="expand-all" size={16} />
+                  </button>
+                  <button
+                    type="button"
+                    className="mino-icon-button grid size-6 place-items-center rounded-icon text-fg"
+                    aria-label="Collapse all"
+                    title="Collapse all"
+                    disabled={collapseAllDisabled}
+                    onClick={collapseAll}
+                  >
+                    <Icon name="collapse-all" size={16} />
+                  </button>
+                  <span className="mx-0.5 h-4 w-px bg-split" aria-hidden />
+                  <button
+                    type="button"
+                    className="mino-icon-button grid size-6 place-items-center rounded-icon text-fg"
+                    aria-label="Collapse explorer"
+                    title="Collapse explorer"
+                    onClick={() => {
+                      const sidebarHasFocus =
+                        document.getElementById("sidebar")?.contains(document.activeElement) ?? false;
+                      collapseSidebar();
+                      if (!sidebarHasFocus) return;
+                      const button =
+                        sidebarView === "settings" ? settingsButtonRef.current : explorerButtonRef.current;
+                      button?.focus();
+                    }}
+                  >
+                    <Icon name="collapse" size={16} />
+                  </button>
+                </div>
+              ) : null}
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto">
               {sidebarView === "settings" ? (
@@ -581,6 +581,16 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
                 onPreviewWidthChange={changePreviewWidth}
                 widthError={widthError}
                 concealed={sidebarCollapsed}
+                onCollapse={() => {
+                  const page = document.getElementById("settings-page");
+                  const sidebar = document.getElementById("sidebar");
+                  const focusInside =
+                    (page?.contains(document.activeElement) ?? false) ||
+                    (sidebar?.contains(document.activeElement) ?? false);
+                  collapseSidebar();
+                  if (!focusInside) return;
+                  settingsButtonRef.current?.focus();
+                }}
               />
             ) : null}
           </section>

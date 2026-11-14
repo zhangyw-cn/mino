@@ -1,3 +1,4 @@
+import { Icon } from "../../components/Icon";
 import { WIDTH_LABELS, type PreviewWidth } from "../../lib/preview-width";
 import { ModelSettings } from "./ModelSettings";
 import { SettingsField } from "./SettingsField";
@@ -10,6 +11,7 @@ export type SettingsDetailProps = {
   onPreviewWidthChange: (width: PreviewWidth) => void;
   widthError: string | null;
   concealed: boolean;
+  onCollapse: () => void;
 };
 
 export function SettingsDetail({
@@ -17,13 +19,32 @@ export function SettingsDetail({
   onPreviewWidthChange,
   widthError,
   concealed,
+  onCollapse,
 }: SettingsDetailProps) {
   const session = useSettingsSession();
   const title =
     session.category === "preview" ? "预览" : session.category === "workspace" ? "工作区" : "模型";
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col bg-canvas" hidden={concealed} inert={concealed}>
+    <div
+      id="settings-page"
+      role="region"
+      aria-label="设置页"
+      className="relative flex min-h-0 flex-1 flex-col bg-canvas"
+      hidden={concealed}
+      inert={concealed}
+    >
+      <div className="flex h-header shrink-0 items-center justify-end px-2">
+        <button
+          type="button"
+          className="mino-icon-button grid size-6 place-items-center rounded-icon text-fg"
+          aria-label="Collapse settings"
+          title="Collapse settings"
+          onClick={onCollapse}
+        >
+          <Icon name="collapse" size={16} />
+        </button>
+      </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="@container mx-auto flex w-[min(800px,calc(100%-48px))] flex-col gap-5 py-4">
           <h2 className="text-prose font-semibold text-fg">{title}</h2>
