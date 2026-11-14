@@ -1,3 +1,4 @@
+import { useId, type Ref } from "react";
 import { Icon } from "../../components/Icon";
 import { WIDTH_LABELS, type PreviewWidth } from "../../lib/preview-width";
 import { ModelSettings } from "./ModelSettings";
@@ -12,6 +13,7 @@ export type SettingsDetailProps = {
   widthError: string | null;
   concealed: boolean;
   onCollapse: () => void;
+  pageRef?: Ref<HTMLDivElement>;
 };
 
 export function SettingsDetail({
@@ -20,14 +22,17 @@ export function SettingsDetail({
   widthError,
   concealed,
   onCollapse,
+  pageRef,
 }: SettingsDetailProps) {
   const session = useSettingsSession();
+  const previewWidthLabelId = useId();
   const title =
     session.category === "preview" ? "预览" : session.category === "workspace" ? "工作区" : "模型";
 
   return (
     <div
       id="settings-page"
+      ref={pageRef}
       role="region"
       aria-label="设置页"
       className="flex min-h-0 flex-1 flex-col bg-canvas"
@@ -51,13 +56,13 @@ export function SettingsDetail({
           {session.category === "preview" ? (
             <SettingsField
               label="预览宽度"
-              labelId="preview-width-label"
+              labelId={previewWidthLabelId}
               caption="立刻用于所有 Markdown 文件。"
               error={widthError}
             >
               <div
                 role="radiogroup"
-                aria-labelledby="preview-width-label"
+                aria-labelledby={previewWidthLabelId}
                 className="flex h-settings w-fit overflow-hidden rounded-control border border-line"
               >
                 {WIDTHS.map((mode) => (

@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { keyLine } from "./model-form";
 import { SettingsField } from "./SettingsField";
 import { useSettingsSession } from "./SettingsSession";
@@ -9,6 +10,7 @@ const PROTOCOLS = [
 
 export function ModelSettings() {
   const session = useSettingsSession();
+  const protocolLabelId = useId();
   const line = keyLine(session.keyConfigured, session.keyInput, session.clearKey);
   return (
     <form
@@ -36,12 +38,12 @@ export function ModelSettings() {
       </SettingsField>
       <SettingsField
         label="协议"
-        labelId="llm-protocol-label"
+        labelId={protocolLabelId}
         caption="OpenAI 走 Chat Completions。Anthropic 走 Messages。"
       >
         <div
           role="radiogroup"
-          aria-labelledby="llm-protocol-label"
+          aria-labelledby={protocolLabelId}
           className="flex h-settings w-fit overflow-hidden rounded-control border border-line"
         >
           {PROTOCOLS.map((item) => (

@@ -866,9 +866,16 @@ describe("Workbench settings", () => {
       "grid-cols-[var(--mino-height-activity)_min(var(--mino-sidebar-width),32vw)_1fr]",
     );
     await user.click(view.getByRole("button", { name: "设置" }));
+    expect(main?.className).toContain("grid-rows-[minmax(0,1fr)]");
     expect(main?.className).toContain(
       "grid-cols-[var(--mino-height-activity)_clamp(168px,calc(100%-var(--mino-height-activity)-320px),220px)_minmax(0,1fr)]",
     );
+    const root = view.container.firstElementChild;
+    expect(root?.className).toContain("h-screen");
+    expect(root?.className).toContain("overflow-hidden");
+    expect(root?.className).toContain("min-w-[528px]");
+    const page = view.getByRole("region", { name: "设置页" });
+    expect(page.querySelector(":scope > .overflow-y-auto")).toBeTruthy();
     await user.click(view.getByRole("button", { name: "Collapse settings" }));
     expect(main?.className).toContain("grid-cols-[var(--mino-height-activity)_0px_1fr]");
   });

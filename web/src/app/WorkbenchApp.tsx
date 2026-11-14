@@ -61,6 +61,8 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
   const commandCenterRef = useRef<HTMLButtonElement>(null);
   const explorerButtonRef = useRef<HTMLButtonElement>(null);
   const settingsButtonRef = useRef<HTMLButtonElement>(null);
+  const settingsPageRef = useRef<HTMLDivElement>(null);
+  const sidebarRef = useRef<HTMLElement>(null);
   const previewRef = useRef<PreviewPaneHandle>(null);
   const previewIframeRef = useRef<HTMLIFrameElement | null>(null);
   const openPathRestoreRef = useRef(createOpenPathRestore());
@@ -387,7 +389,7 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
     !dirPaths.some((path) => expandedPaths.has(path));
 
   return (
-    <div className="flex h-screen min-w-[680px] flex-col overflow-hidden bg-canvas font-sans text-fg">
+    <div className="flex h-screen min-w-[528px] flex-col overflow-hidden bg-canvas font-sans text-fg">
       <header className="relative z-10 grid h-titlebar shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-4 border-b border-split bg-canvas px-3">
         <div className="flex min-w-0 items-center gap-2 justify-self-start">
           <span
@@ -477,6 +479,7 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
 
           <aside
             id="sidebar"
+            ref={sidebarRef}
             className={`flex h-full min-h-0 flex-col overflow-hidden border-r border-split bg-subtle ${
               sidebarCollapsed ? "invisible w-0 border-r-0 p-0" : "min-w-0"
             }`}
@@ -516,7 +519,7 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
                     title="Collapse explorer"
                     onClick={() => {
                       const sidebarHasFocus =
-                        document.getElementById("sidebar")?.contains(document.activeElement) ?? false;
+                        sidebarRef.current?.contains(document.activeElement) ?? false;
                       collapseSidebar();
                       if (!sidebarHasFocus) return;
                       explorerButtonRef.current?.focus();
@@ -579,12 +582,11 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
                 onPreviewWidthChange={changePreviewWidth}
                 widthError={widthError}
                 concealed={sidebarCollapsed}
+                pageRef={settingsPageRef}
                 onCollapse={() => {
-                  const page = document.getElementById("settings-page");
-                  const sidebar = document.getElementById("sidebar");
                   const focusInside =
-                    (page?.contains(document.activeElement) ?? false) ||
-                    (sidebar?.contains(document.activeElement) ?? false);
+                    (settingsPageRef.current?.contains(document.activeElement) ?? false) ||
+                    (sidebarRef.current?.contains(document.activeElement) ?? false);
                   collapseSidebar();
                   if (!focusInside) return;
                   settingsButtonRef.current?.focus();

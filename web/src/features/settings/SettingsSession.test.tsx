@@ -119,6 +119,9 @@ describe("SettingsSession", () => {
     expect(view.getByRole("button", { name: "预览" })).toHaveAccessibleName("预览");
     expect(view.getByRole("button", { name: "工作区" })).toHaveAccessibleName("工作区");
     expect(view.getByRole("button", { name: "模型" })).toHaveAccessibleName("模型");
+    expect(view.getByRole("button", { name: "预览" })).toHaveAccessibleDescription("立刻生效");
+    expect(view.getByRole("button", { name: "工作区" })).toHaveAccessibleDescription("下次启动");
+    expect(view.getByRole("button", { name: "模型" })).toHaveAccessibleDescription("下次对话");
     expect(view.getByText("立刻生效")).toBeTruthy();
     expect(view.getByText("下次启动")).toBeTruthy();
     expect(view.getByText("下次对话")).toBeTruthy();

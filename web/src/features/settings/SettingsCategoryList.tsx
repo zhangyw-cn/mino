@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { useSettingsSession, type SettingsCategory } from "./SettingsSession";
 
 const CATEGORIES: { id: SettingsCategory; label: string; caption: string }[] = [
@@ -8,23 +9,31 @@ const CATEGORIES: { id: SettingsCategory; label: string; caption: string }[] = [
 
 export function SettingsCategoryList() {
   const { category, setCategory } = useSettingsSession();
+  const baseId = useId();
   return (
     <div className="flex flex-col">
       {CATEGORIES.map((item) => {
         const selected = category === item.id;
+        const labelId = `${baseId}-${item.id}-label`;
+        const captionId = `${baseId}-${item.id}-caption`;
         return (
           <button
             key={item.id}
             type="button"
-            aria-label={item.label}
+            aria-labelledby={labelId}
+            aria-describedby={captionId}
             className={`mino-list-row flex w-full flex-col items-start px-2 py-1.5 text-left ${
               selected ? "mino-selected" : ""
             }`}
             aria-current={selected ? "true" : undefined}
             onClick={() => setCategory(item.id)}
           >
-            <span className="text-body text-fg">{item.label}</span>
-            <span className="text-caption text-muted">{item.caption}</span>
+            <span id={labelId} className="text-body text-fg">
+              {item.label}
+            </span>
+            <span id={captionId} className={`text-caption ${selected ? "text-fg" : "text-muted"}`}>
+              {item.caption}
+            </span>
           </button>
         );
       })}
