@@ -1,4 +1,4 @@
-import { cleanup, render, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, waitFor, within } from "@testing-library/react";
 import { isInaccessible } from "@testing-library/dom";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -34,9 +34,20 @@ function json(body: unknown, status = 200) {
   });
 }
 
+const emptyLLM = {
+  displayName: "",
+  baseUrl: "",
+  protocol: "openai-completions",
+  keyConfigured: false,
+  defaultModel: "",
+  models: [] as { id: string; name: string }[],
+};
+
 function stubApis(hooks?: {
   configGet?: () => Response | Promise<Response>;
   configPatch?: (body: string) => Response | Promise<Response>;
+  llmGet?: () => Response | Promise<Response>;
+  llmPut?: (body: string) => Response | Promise<Response>;
 }) {
   const calls: { url: string; method: string; body: string | null }[] = [];
   vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
@@ -56,16 +67,10 @@ function stubApis(hooks?: {
       return Promise.resolve(hooks?.configGet?.() ?? json(config));
     }
     if (url.includes("/api/dev/llm/settings") && method === "GET") {
-      return Promise.resolve(
-        json({
-          displayName: "",
-          baseUrl: "",
-          protocol: "openai-completions",
-          keyConfigured: false,
-          defaultModel: "",
-          models: [],
-        }),
-      );
+      return Promise.resolve(hooks?.llmGet?.() ?? json(emptyLLM));
+    }
+    if (url.includes("/api/dev/llm/settings") && method === "PUT") {
+      return Promise.resolve(hooks?.llmPut?.(body ?? "") ?? new Response("no", { status: 404 }));
     }
     return Promise.resolve(new Response("no", { status: 404 }));
   });
@@ -599,5 +604,99 @@ describe("Workbench settings", () => {
     pending[0].reject(new Error("late"));
     await waitFor(() => expect(view.queryByRole("alert")).toBeNull());
     expect(view.getByRole("radio", { name: "较宽" })).toBeChecked();
+  });
+
+  it("shows a model reload failure on 模型 after settings are already loaded", async () => {
+    const user = userEvent.setup();
+    let gets = 0;
+    stubApis({
+      llmGet() {
+        gets += 1;
+        if (gets === 1) return json({ ...emptyLLM, displayName: "conn" });
+        return json({ error: "无法读取模型配置" }, 500);
+      },
+    });
+    const view = render(<WorkbenchApp />);
+    await user.click(view.getByRole("button", { name: "设置" }));
+    await user.click(view.getByRole("button", { name: "模型" }));
+    expect(await view.findByRole("textbox", { name: "显示名" })).toHaveValue("conn");
+
+    await user.click(view.getByRole("button", { name: "Explorer" }));
+    await user.click(view.getByRole("button", { name: "设置" }));
+    await waitFor(() => expect(gets).toBe(2));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(view.getByRole("button", { name: "预览" })).toHaveAttribute("aria-current", "true");
+    expect(view.queryByText("无法读取模型配置")).toBeNull();
+    await user.click(view.getByRole("button", { name: "工作区" }));
+    expect(view.getByRole("textbox", { name: "名称" })).toHaveValue("notes");
+    expect(view.queryByText("无法读取模型配置")).toBeNull();
+    await user.click(view.getByRole("button", { name: "模型" }));
+    expect(view.getByRole("alert")).toHaveTextContent("无法读取模型配置");
+    expect(view.getByRole("button", { name: "重试" })).toBeTruthy();
+    expect(view.queryByRole("textbox", { name: "显示名" })).toBeNull();
+  });
+
+  it("keeps a saved model connection when an older read finishes later", async () => {
+    const user = userEvent.setup();
+    let gets = 0;
+    let resolveLate: (response: Response) => void = () => {};
+    const loaded = {
+      ...emptyLLM,
+      displayName: "loaded",
+      baseUrl: "https://example.test/v1",
+    };
+    stubApis({
+      llmGet() {
+        gets += 1;
+        if (gets === 1) return json(loaded);
+        return new Promise((resolve) => {
+          resolveLate = resolve;
+        });
+      },
+      llmPut(body) {
+        const sent = JSON.parse(body) as {
+          displayName: string;
+          baseUrl: string;
+          protocol: string;
+          defaultModel: string;
+          models: { id: string; name: string }[];
+        };
+        return json({
+          displayName: sent.displayName,
+          baseUrl: sent.baseUrl,
+          protocol: sent.protocol,
+          keyConfigured: false,
+          defaultModel: sent.defaultModel,
+          models: sent.models,
+        });
+      },
+    });
+    const view = render(<WorkbenchApp />);
+    await user.click(view.getByRole("button", { name: "设置" }));
+    await user.click(view.getByRole("button", { name: "模型" }));
+    expect(await view.findByRole("textbox", { name: "显示名" })).toHaveValue("loaded");
+
+    await user.click(view.getByRole("button", { name: "Explorer" }));
+    await user.click(view.getByRole("button", { name: "设置" }));
+    await waitFor(() => expect(gets).toBe(2));
+    await user.click(view.getByRole("button", { name: "模型" }));
+    const name = await view.findByRole("textbox", { name: "显示名" });
+    expect(name).toHaveValue("loaded");
+    await user.clear(name);
+    await user.type(name, "renamed");
+    await user.click(view.getByRole("button", { name: "保存" }));
+    await waitFor(() => {
+      expect(view.getByRole("textbox", { name: "显示名" })).toHaveValue("renamed");
+      expect(view.getByRole("status")).toHaveTextContent("已保存。下次对话即生效。");
+    });
+
+    resolveLate(json(loaded));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(view.getByRole("textbox", { name: "显示名" })).toHaveValue("renamed");
+    expect(view.getByRole("textbox", { name: "API 地址" })).toHaveValue("https://example.test/v1");
   });
 });

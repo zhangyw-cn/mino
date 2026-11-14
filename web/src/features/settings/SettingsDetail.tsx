@@ -79,22 +79,20 @@ export function SettingsDetail({
             {widthError ? <p role="alert">{widthError}</p> : null}
           </div>
         ) : session.category === "model" ? (
-          !session.llm ? (
-            session.llmError ? (
-              <div className="px-3 py-2 text-ui text-fg">
-                <p role="alert">{session.llmError}</p>
-                <button
-                  type="button"
-                  className="mino-chrome-button mt-2 h-control rounded-control border border-line px-2"
-                  onClick={session.onLLMRetry}
-                >
-                  重试
-                </button>
-              </div>
-            ) : null
-          ) : (
+          session.llmError ? (
+            <div className="px-3 py-2 text-ui text-fg">
+              <p role="alert">{session.llmError}</p>
+              <button
+                type="button"
+                className="mino-chrome-button mt-2 h-control rounded-control border border-line px-2"
+                onClick={session.onLLMRetry}
+              >
+                重试
+              </button>
+            </div>
+          ) : session.llm ? (
             <ModelSettings />
-          )
+          ) : null
         ) : !session.workspace ? (
           session.loadError ? (
             <div className="px-3 py-2 text-ui text-fg">
