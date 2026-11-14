@@ -699,4 +699,74 @@ describe("Workbench settings", () => {
     expect(view.getByRole("textbox", { name: "显示名" })).toHaveValue("renamed");
     expect(view.getByRole("textbox", { name: "API 地址" })).toHaveValue("https://example.test/v1");
   });
+
+  it("keeps the saved model name when a read starts during the save", async () => {
+    const user = userEvent.setup();
+    let gets = 0;
+    let puts = 0;
+    let putBody = "";
+    let resolvePut: (response: Response) => void = () => {};
+    let resolveGet: (response: Response) => void = () => {};
+    const loaded = {
+      ...emptyLLM,
+      displayName: "loaded",
+      baseUrl: "https://example.test/v1",
+    };
+    stubApis({
+      llmGet() {
+        gets += 1;
+        if (gets === 1) return json(loaded);
+        return new Promise((resolve) => {
+          resolveGet = resolve;
+        });
+      },
+      llmPut(body) {
+        puts += 1;
+        putBody = body;
+        return new Promise((resolve) => {
+          resolvePut = resolve;
+        });
+      },
+    });
+    const view = render(<WorkbenchApp />);
+    await user.click(view.getByRole("button", { name: "设置" }));
+    await user.click(view.getByRole("button", { name: "模型" }));
+    const name = await view.findByRole("textbox", { name: "显示名" });
+    expect(name).toHaveValue("loaded");
+    await user.clear(name);
+    await user.type(name, "renamed");
+    await user.click(view.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(puts).toBe(1));
+
+    await user.click(view.getByRole("button", { name: "Explorer" }));
+    await user.click(view.getByRole("button", { name: "设置" }));
+    await waitFor(() => expect(gets).toBe(2));
+    await user.click(view.getByRole("button", { name: "模型" }));
+    expect(await view.findByRole("textbox", { name: "显示名" })).toHaveValue("loaded");
+
+    const sent = JSON.parse(putBody) as {
+      displayName: string;
+      baseUrl: string;
+      protocol: string;
+      defaultModel: string;
+      models: { id: string; name: string }[];
+    };
+    resolvePut(
+      json({
+        displayName: sent.displayName,
+        baseUrl: sent.baseUrl,
+        protocol: sent.protocol,
+        keyConfigured: false,
+        defaultModel: sent.defaultModel,
+        models: sent.models,
+      }),
+    );
+    await waitFor(() => expect(view.getByRole("textbox", { name: "显示名" })).toHaveValue("renamed"));
+
+    resolveGet(json(loaded));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(view.getByRole("textbox", { name: "显示名" })).toHaveValue("renamed");
+  });
 });

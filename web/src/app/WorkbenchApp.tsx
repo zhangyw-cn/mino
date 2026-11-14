@@ -236,6 +236,7 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
     const epoch = llmEpoch.current;
     const next = await putLLMSettings(body);
     if (llmSaveRequest.current !== request || llmEpoch.current !== epoch) return;
+    llmEpoch.current += 1;
     setLLM(next);
   }, []);
 
