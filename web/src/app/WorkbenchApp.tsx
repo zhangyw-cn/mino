@@ -519,9 +519,7 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
                         document.getElementById("sidebar")?.contains(document.activeElement) ?? false;
                       collapseSidebar();
                       if (!sidebarHasFocus) return;
-                      const button =
-                        sidebarView === "settings" ? settingsButtonRef.current : explorerButtonRef.current;
-                      button?.focus();
+                      explorerButtonRef.current?.focus();
                     }}
                   >
                     <Icon name="collapse" size={16} />

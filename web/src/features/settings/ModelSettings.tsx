@@ -12,7 +12,7 @@ export function ModelSettings() {
   const line = keyLine(session.keyConfigured, session.keyInput, session.clearKey);
   return (
     <form
-      className="flex flex-col gap-5 px-3 py-2 text-ui text-fg"
+      className="flex flex-col gap-5 text-ui text-fg"
       onSubmit={(event) => {
         event.preventDefault();
         void session.saveModel();
@@ -159,7 +159,7 @@ export function ModelSettings() {
       <div className="flex flex-col gap-1">
         <button
           type="submit"
-          className="mino-chrome-button h-settings w-fit rounded-control border border-line px-2"
+          className="mino-chrome-button h-settings w-fit rounded-control border border-line px-2.5"
           disabled={session.modelSaving}
         >
           保存

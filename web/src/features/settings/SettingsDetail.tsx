@@ -30,7 +30,7 @@ export function SettingsDetail({
       id="settings-page"
       role="region"
       aria-label="设置页"
-      className="relative flex min-h-0 flex-1 flex-col bg-canvas"
+      className="flex min-h-0 flex-1 flex-col bg-canvas"
       hidden={concealed}
       inert={concealed}
     >
