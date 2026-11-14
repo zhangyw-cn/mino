@@ -532,6 +532,32 @@ describe("SettingsSession", () => {
     expect(onLLMRetry).toHaveBeenCalledOnce();
   });
 
+  it("keeps the model draft when a save fails after a newer snapshot arrives", async () => {
+    const user = userEvent.setup();
+    let rejectSave: (error: Error) => void = () => {};
+    const onSaveModel = vi.fn(
+      () =>
+        new Promise<void>((_resolve, reject) => {
+          rejectSave = reject;
+        }),
+    );
+    const view = render(<SessionTree onSaveModel={onSaveModel} />);
+    await user.click(view.getByRole("button", { name: "模型" }));
+    await user.type(view.getByRole("textbox", { name: "显示名" }), "Mine");
+    await user.type(view.getByLabelText("API 密钥"), "sk-secret");
+    await user.click(view.getByRole("button", { name: "保存" }));
+    view.rerender(
+      <SessionTree
+        llm={{ ...emptyLLM, displayName: "server", keyConfigured: true }}
+        onSaveModel={onSaveModel}
+      />,
+    );
+    rejectSave(new Error("无法写入配置"));
+    await waitFor(() => expect(view.getByRole("status")).toHaveTextContent("无法写入配置"));
+    expect(view.getByRole("textbox", { name: "显示名" })).toHaveValue("Mine");
+    expect(view.getByLabelText("API 密钥")).toHaveValue("sk-secret");
+  });
+
   it("shows the model save error message", async () => {
     const user = userEvent.setup();
     const onSaveModel = vi.fn().mockRejectedValue(new Error("显示名不能为空"));

@@ -238,15 +238,14 @@ export function SettingsSession({
     }
     const generationAtStart = generation.current;
     setModelSaving(true);
-    setModelEdited(false);
     setModelStatus(MODEL_IDLE);
     try {
       await onSaveModel(result.body);
       if (generation.current !== generationAtStart) return;
+      setModelEdited(false);
       setModelStatus(MODEL_SAVED);
     } catch (error) {
       if (generation.current !== generationAtStart) return;
-      setModelEdited(true);
       setModelStatus(error instanceof Error ? error.message : "无法写入配置");
     } finally {
       if (generation.current === generationAtStart) setModelSaving(false);
