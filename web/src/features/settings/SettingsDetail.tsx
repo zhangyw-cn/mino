@@ -46,7 +46,7 @@ export function SettingsDetail({
         </button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="@container mx-auto flex w-[min(800px,calc(100%-48px))] flex-col gap-5 py-4">
+        <div className="@container mx-auto flex w-[min(800px,calc(100%-48px))] flex-col gap-5 py-4 text-ui text-fg">
           <h2 className="text-prose font-semibold text-fg">{title}</h2>
           {session.category === "preview" ? (
             <SettingsField
@@ -82,7 +82,7 @@ export function SettingsDetail({
             </SettingsField>
           ) : session.category === "model" ? (
             session.llmError ? (
-              <div className="text-ui text-fg">
+              <div>
                 <p role="alert">{session.llmError}</p>
                 <button
                   type="button"
@@ -97,7 +97,7 @@ export function SettingsDetail({
             ) : null
           ) : !session.workspace ? (
             session.loadError ? (
-              <div className="text-ui text-fg">
+              <div>
                 <p role="alert">{session.loadError}</p>
                 <button
                   type="button"

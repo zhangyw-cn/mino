@@ -387,7 +387,7 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
     !dirPaths.some((path) => expandedPaths.has(path));
 
   return (
-    <div className="flex min-h-screen min-w-[680px] flex-col bg-canvas font-sans text-fg">
+    <div className="flex h-screen min-w-[680px] flex-col overflow-hidden bg-canvas font-sans text-fg">
       <header className="relative z-10 grid h-titlebar shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-4 border-b border-split bg-canvas px-3">
         <div className="flex min-w-0 items-center gap-2 justify-self-start">
           <span
@@ -444,7 +444,7 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
         onLLMRetry={() => void loadLLM()}
         onSaveModel={saveModel}
       >
-        <main className={`grid min-h-0 flex-1 ${gridCols}`}>
+        <main className={`grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] ${gridCols}`}>
           <nav
             className="flex h-full w-activity flex-col border-r border-split bg-canvas"
             aria-label="Activity"
@@ -545,7 +545,7 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
             </div>
           </aside>
 
-          <section className="flex min-w-0 flex-col bg-canvas">
+          <section className="flex h-full min-h-0 min-w-0 flex-col bg-canvas">
             <div
               className="flex min-h-0 flex-1 flex-col"
               hidden={settingsExpanded}

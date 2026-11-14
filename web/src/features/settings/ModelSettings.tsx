@@ -12,7 +12,7 @@ export function ModelSettings() {
   const line = keyLine(session.keyConfigured, session.keyInput, session.clearKey);
   return (
     <form
-      className="flex flex-col gap-5 text-ui text-fg"
+      className="flex flex-col gap-5"
       onSubmit={(event) => {
         event.preventDefault();
         void session.saveModel();

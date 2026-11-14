@@ -666,6 +666,7 @@ describe("SettingsSession", () => {
     expect(column?.className).toContain("@container");
     expect(column?.className).toContain("mx-auto");
     expect(column?.className).toContain("w-[min(800px,calc(100%-48px))]");
+    expect(column?.className).toContain("text-ui");
   });
 
   it("lays a model id beside its name inside one block", async () => {
