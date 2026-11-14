@@ -15,6 +15,13 @@ export default defineConfig({
       input: {
         main: path.resolve(__dirname, "index.html"),
         viewer: path.resolve(__dirname, "md/viewer.html"),
+        llmSdk: path.resolve(__dirname, "src/llm/chat-global.ts"),
+      },
+      output: {
+        entryFileNames(chunkInfo) {
+          if (chunkInfo.name === "llmSdk") return "sdk/llm.js";
+          return "assets/[name]-[hash].js";
+        },
       },
     },
   },
