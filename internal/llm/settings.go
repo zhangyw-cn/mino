@@ -72,6 +72,9 @@ type SaveRequest struct {
 // storeMu guards .mino/llm.toml and .mino/llm-key. Hold it only around reads and writes.
 var storeMu sync.Mutex
 
+// renameLLMTOML replaces os.Rename when committing llm.toml. It stays nil outside tests.
+var renameLLMTOML func(oldpath, newpath string) error
+
 type storedModel struct {
 	ID   string `toml:"id"`
 	Name string `toml:"name"`
@@ -132,24 +135,38 @@ func SaveSettings(root string, req SaveRequest) (Settings, error) {
 	if op == KeyReplace && strings.TrimSpace(req.Key) == "" {
 		op = KeyKeep
 	}
-	switch op {
-	case KeyClear:
-		if err := removeKey(root); err != nil {
-			return Settings{}, &Error{Status: 500, Message: "无法写入配置"}
-		}
-		configured = false
-	case KeyReplace:
-		trimmed := strings.TrimSpace(req.Key)
-		if err := writeKey(root, trimmed); err != nil {
-			return Settings{}, &Error{Status: 500, Message: "无法写入配置"}
-		}
-		configured = true
-	default:
+	if op == KeyKeep {
 		if err := chmodKey(root); err != nil {
 			return Settings{}, &Error{Status: 500, Message: "无法写入配置"}
 		}
+		if err := writeTOML(root, stored); err != nil {
+			return Settings{}, &Error{Status: 500, Message: "无法写入配置"}
+		}
+		return settingsFrom(stored, configured), nil
 	}
-	if err := writeTOML(root, stored); err != nil {
+
+	saved, err := rememberKey(root)
+	if err != nil {
+		return Settings{}, &Error{Status: 500, Message: "无法读取模型配置"}
+	}
+	tmpName, err := stageTOML(root, stored)
+	if err != nil {
+		return Settings{}, &Error{Status: 500, Message: "无法写入配置"}
+	}
+	if err := applyKey(root, op, req.Key); err != nil {
+		_ = restoreKey(root, saved)
+		_ = os.Remove(tmpName)
+		return Settings{}, &Error{Status: 500, Message: "无法写入配置"}
+	}
+	if op == KeyClear {
+		configured = false
+	} else {
+		configured = true
+	}
+	final := filepath.Join(root, ".mino", "llm.toml")
+	if err := renameFile(tmpName, final); err != nil {
+		_ = restoreKey(root, saved)
+		_ = os.Remove(tmpName)
 		return Settings{}, &Error{Status: 500, Message: "无法写入配置"}
 	}
 	return settingsFrom(stored, configured), nil
@@ -264,38 +281,101 @@ func removeKey(root string) error {
 	return err
 }
 
+type keyBackup struct {
+	data    []byte
+	mode    os.FileMode
+	existed bool
+}
+
+func rememberKey(root string) (keyBackup, error) {
+	path := filepath.Join(root, ".mino", "llm-key")
+	info, err := os.Stat(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return keyBackup{}, nil
+		}
+		return keyBackup{}, err
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return keyBackup{}, err
+	}
+	return keyBackup{data: data, mode: info.Mode().Perm(), existed: true}, nil
+}
+
+func restoreKey(root string, saved keyBackup) error {
+	path := filepath.Join(root, ".mino", "llm-key")
+	if !saved.existed {
+		err := os.Remove(path)
+		if err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		return nil
+	}
+	if err := os.WriteFile(path, saved.data, saved.mode); err != nil {
+		return err
+	}
+	return os.Chmod(path, saved.mode)
+}
+
+func applyKey(root string, op KeyOp, key string) error {
+	switch op {
+	case KeyClear:
+		return removeKey(root)
+	case KeyReplace:
+		return writeKey(root, strings.TrimSpace(key))
+	default:
+		return chmodKey(root)
+	}
+}
+
 func writeTOML(root string, stored storedSettings) error {
+	tmpName, err := stageTOML(root, stored)
+	if err != nil {
+		return err
+	}
+	final := filepath.Join(root, ".mino", "llm.toml")
+	if err := renameFile(tmpName, final); err != nil {
+		_ = os.Remove(tmpName)
+		return err
+	}
+	return nil
+}
+
+func stageTOML(root string, stored storedSettings) (string, error) {
 	dir := filepath.Join(root, ".mino")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
+		return "", err
 	}
 	if stored.Models == nil {
 		stored.Models = []storedModel{}
 	}
 	var buf bytes.Buffer
 	if err := toml.NewEncoder(&buf).Encode(stored); err != nil {
-		return err
+		return "", err
 	}
 	tmp, err := os.CreateTemp(dir, ".llm-*.tmp")
 	if err != nil {
-		return err
+		return "", err
 	}
 	tmpName := tmp.Name()
 	if _, err := tmp.Write(buf.Bytes()); err != nil {
 		_ = tmp.Close()
 		_ = os.Remove(tmpName)
-		return err
+		return "", err
 	}
 	if err := tmp.Close(); err != nil {
 		_ = os.Remove(tmpName)
-		return err
+		return "", err
 	}
-	final := filepath.Join(dir, "llm.toml")
-	if err := os.Rename(tmpName, final); err != nil {
-		_ = os.Remove(tmpName)
-		return err
+	return tmpName, nil
+}
+
+func renameFile(oldpath, newpath string) error {
+	if renameLLMTOML != nil {
+		return renameLLMTOML(oldpath, newpath)
 	}
-	return nil
+	return os.Rename(oldpath, newpath)
 }
 
 func classifyURL(raw string) (normalized string, empty bool, valid bool) {

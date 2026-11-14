@@ -124,3 +124,80 @@ func TestSnapshotChecks(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 }
+
+func TestSaveRestoresKeyWhenTOMLRenameFails(t *testing.T) {
+	cases := []struct {
+		name   string
+		keyOp  KeyOp
+		key    string
+		hadKey bool
+	}{
+		{name: "replace", keyOp: KeyReplace, key: "two", hadKey: true},
+		{name: "clear", keyOp: KeyClear, hadKey: true},
+		{name: "replace missing", keyOp: KeyReplace, key: "two", hadKey: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			seed := SaveRequest{
+				DisplayName: "N", BaseURL: "https://example.com/v1", Protocol: ProtocolOpenAI,
+				KeyOp: KeyKeep,
+			}
+			if tc.hadKey {
+				seed.KeyOp = KeyReplace
+				seed.Key = "one"
+			}
+			if _, err := SaveSettings(root, seed); err != nil {
+				t.Fatal(err)
+			}
+			dir := filepath.Join(root, ".mino")
+			tomlPath := filepath.Join(dir, "llm.toml")
+			keyPath := filepath.Join(dir, "llm-key")
+			oldTOML, err := os.ReadFile(tomlPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var oldKey []byte
+			if tc.hadKey {
+				oldKey, err = os.ReadFile(keyPath)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			renameLLMTOML = func(string, string) error { return os.ErrPermission }
+			t.Cleanup(func() { renameLLMTOML = nil })
+
+			_, err = SaveSettings(root, SaveRequest{
+				DisplayName: "Changed", BaseURL: "https://example.com/v1", Protocol: ProtocolOpenAI,
+				KeyOp: tc.keyOp, Key: tc.key,
+			})
+			api, ok := err.(*Error)
+			if !ok || api.Status != 500 || api.Message != "无法写入配置" {
+				t.Fatalf("got %#v", err)
+			}
+			gotTOML, err := os.ReadFile(tomlPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(gotTOML) != string(oldTOML) {
+				t.Fatalf("toml changed:\n%s", gotTOML)
+			}
+			gotKey, keyErr := os.ReadFile(keyPath)
+			if tc.hadKey {
+				if keyErr != nil || string(gotKey) != string(oldKey) {
+					t.Fatalf("key %q err=%v", gotKey, keyErr)
+				}
+			} else if !os.IsNotExist(keyErr) {
+				t.Fatalf("key file %q err=%v", gotKey, keyErr)
+			}
+			left, err := filepath.Glob(filepath.Join(dir, ".llm-*.tmp"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(left) != 0 {
+				t.Fatalf("temp left behind: %v", left)
+			}
+		})
+	}
+}
