@@ -336,7 +336,7 @@ describe("SettingsSession", () => {
 
     await user.click(modelButton);
     expect(modelButton).toHaveAttribute("aria-current", "true");
-    expect(view.getByText("模型", { selector: "span" })).toBeTruthy();
+    expect(view.getByRole("heading", { name: "模型" })).toBeTruthy();
     const key = view.getByLabelText("API 密钥");
     expect(key).toHaveValue("");
     expect(key).toHaveAttribute("type", "password");
@@ -643,5 +643,16 @@ describe("SettingsSession", () => {
     expect(save.className).toContain("h-settings");
     expect(save.className).toContain("w-fit");
     expect(save.className).not.toContain("h-control");
+  });
+
+  it("centers a reading column whose max width is 800px", () => {
+    const view = render(<SessionTree />);
+    const title = view.getByRole("heading", { name: "预览" });
+    expect(title.className).toContain("text-prose");
+    expect(title.className).toContain("font-semibold");
+    const column = title.parentElement;
+    expect(column?.className).toContain("@container");
+    expect(column?.className).toContain("mx-auto");
+    expect(column?.className).toContain("w-[min(800px,calc(100%-48px))]");
   });
 });

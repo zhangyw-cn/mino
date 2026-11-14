@@ -139,7 +139,7 @@ describe("Workbench settings", () => {
     ).toBeTruthy();
     expect(previewCategory).toHaveAttribute("aria-current", "true");
     expect(previewCategory.className).toContain("mino-selected");
-    expect(view.getByText("预览", { selector: "span" })).toBeTruthy();
+    expect(view.getByRole("heading", { name: "预览" })).toBeTruthy();
     expect(await view.findByRole("radio", { name: "全宽" })).toBeChecked();
     expect(view.queryByRole("textbox", { name: "名称" })).toBeNull();
     expect(isInaccessible(view.getByText("No file selected"))).toBe(true);

@@ -24,12 +24,10 @@ export function SettingsDetail({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-canvas" hidden={concealed} inert={concealed}>
-      <div className="flex h-header shrink-0 items-center border-b border-split bg-subtle px-2 text-ui text-fg">
-        <span>{title}</span>
-      </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        {session.category === "preview" ? (
-          <div className="flex flex-col gap-5 px-3 py-2">
+        <div className="@container mx-auto flex w-[min(800px,calc(100%-48px))] flex-col gap-5 py-4">
+          <h2 className="text-prose font-semibold text-fg">{title}</h2>
+          {session.category === "preview" ? (
             <SettingsField
               label="预览宽度"
               labelId="preview-width-label"
@@ -61,91 +59,91 @@ export function SettingsDetail({
                 ))}
               </div>
             </SettingsField>
-          </div>
-        ) : session.category === "model" ? (
-          session.llmError ? (
-            <div className="px-3 py-2 text-ui text-fg">
-              <p role="alert">{session.llmError}</p>
-              <button
-                type="button"
-                className="mino-chrome-button mt-2 h-settings w-fit rounded-control border border-line px-2.5"
-                onClick={session.onLLMRetry}
-              >
-                重试
-              </button>
-            </div>
-          ) : session.llm ? (
-            <ModelSettings />
-          ) : null
-        ) : !session.workspace ? (
-          session.loadError ? (
-            <div className="px-3 py-2 text-ui text-fg">
-              <p role="alert">{session.loadError}</p>
-              <button
-                type="button"
-                className="mino-chrome-button mt-2 h-settings w-fit rounded-control border border-line px-2.5"
-                onClick={session.onRetry}
-              >
-                重试
-              </button>
-            </div>
-          ) : null
-        ) : (
-          <form
-            className="flex flex-col gap-5 px-3 py-2 text-fg"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void session.save();
-            }}
-          >
-            <SettingsField label="名称" caption="命令中心里显示的工作区名。">
-              <input
-                className="h-settings w-full rounded-control border border-line bg-canvas px-2.5"
-                value={session.name}
-                disabled={session.saving}
-                onChange={(event) => session.editName(event.target.value)}
-              />
-            </SettingsField>
-            <SettingsField label="端口" caption="0 到 65535。0 表示启动时自选。">
-              <input
-                className="h-settings w-full rounded-control border border-line bg-canvas px-2.5"
-                value={session.port}
-                inputMode="numeric"
-                disabled={session.saving}
-                onChange={(event) => session.editPort(event.target.value)}
-              />
-            </SettingsField>
-            <SettingsField label="监听地址" caption="非本机地址会把工作台暴露到网络上。">
-              <input
-                className="h-settings w-full rounded-control border border-line bg-canvas px-2.5"
-                value={session.host}
-                disabled={session.saving}
-                onChange={(event) => session.editHost(event.target.value)}
-              />
-            </SettingsField>
-            <SettingsField label="忽略规则" caption="每行一条 glob。空行会丢掉。">
-              <textarea
-                rows={6}
-                className="w-full rounded-control border border-line bg-canvas px-2.5 py-1"
-                value={session.ignoreText}
-                disabled={session.saving}
-                onChange={(event) => session.editIgnore(event.target.value)}
-              />
-            </SettingsField>
-            <div className="flex flex-col gap-1">
-              <button
-                type="submit"
-                className="mino-chrome-button h-settings w-fit rounded-control border border-line px-2.5"
-                disabled={session.saving}
-              >
-                保存
-              </button>
-              <p role="status" className="text-caption text-muted">
-                {session.status}
-              </p>
-            </div>
-          </form>
-        )}
+          ) : session.category === "model" ? (
+            session.llmError ? (
+              <div className="text-ui text-fg">
+                <p role="alert">{session.llmError}</p>
+                <button
+                  type="button"
+                  className="mino-chrome-button mt-2 h-settings w-fit rounded-control border border-line px-2.5"
+                  onClick={session.onLLMRetry}
+                >
+                  重试
+                </button>
+              </div>
+            ) : session.llm ? (
+              <ModelSettings />
+            ) : null
+          ) : !session.workspace ? (
+            session.loadError ? (
+              <div className="text-ui text-fg">
+                <p role="alert">{session.loadError}</p>
+                <button
+                  type="button"
+                  className="mino-chrome-button mt-2 h-settings w-fit rounded-control border border-line px-2.5"
+                  onClick={session.onRetry}
+                >
+                  重试
+                </button>
+              </div>
+            ) : null
+          ) : (
+            <form
+              className="flex flex-col gap-5 text-fg"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void session.save();
+              }}
+            >
+              <SettingsField label="名称" caption="命令中心里显示的工作区名。">
+                <input
+                  className="h-settings w-full rounded-control border border-line bg-canvas px-2.5"
+                  value={session.name}
+                  disabled={session.saving}
+                  onChange={(event) => session.editName(event.target.value)}
+                />
+              </SettingsField>
+              <SettingsField label="端口" caption="0 到 65535。0 表示启动时自选。">
+                <input
+                  className="h-settings w-full rounded-control border border-line bg-canvas px-2.5"
+                  value={session.port}
+                  inputMode="numeric"
+                  disabled={session.saving}
+                  onChange={(event) => session.editPort(event.target.value)}
+                />
+              </SettingsField>
+              <SettingsField label="监听地址" caption="非本机地址会把工作台暴露到网络上。">
+                <input
+                  className="h-settings w-full rounded-control border border-line bg-canvas px-2.5"
+                  value={session.host}
+                  disabled={session.saving}
+                  onChange={(event) => session.editHost(event.target.value)}
+                />
+              </SettingsField>
+              <SettingsField label="忽略规则" caption="每行一条 glob。空行会丢掉。">
+                <textarea
+                  rows={6}
+                  className="w-full rounded-control border border-line bg-canvas px-2.5 py-1"
+                  value={session.ignoreText}
+                  disabled={session.saving}
+                  onChange={(event) => session.editIgnore(event.target.value)}
+                />
+              </SettingsField>
+              <div className="flex flex-col gap-1">
+                <button
+                  type="submit"
+                  className="mino-chrome-button h-settings w-fit rounded-control border border-line px-2.5"
+                  disabled={session.saving}
+                >
+                  保存
+                </button>
+                <p role="status" className="text-caption text-muted">
+                  {session.status}
+                </p>
+              </div>
+            </form>
+          )}
+        </div>
       </div>
     </div>
   );
