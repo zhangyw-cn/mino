@@ -97,11 +97,20 @@ func trySend(ctx context.Context, ch chan<- StreamEvent, ev StreamEvent) bool {
 	if errors.Is(ctx.Err(), context.Canceled) {
 		return false
 	}
+	// The deadline already closed ctx.Done(). Selecting on it would drop the timeout.
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		ch <- ev
+		return true
+	}
 	select {
 	case ch <- ev:
 		return true
 	case <-ctx.Done():
-		return false
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return false
+		}
+		ch <- ev
+		return true
 	}
 }
 

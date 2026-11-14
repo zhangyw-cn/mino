@@ -302,6 +302,34 @@ func TestStreamOpenAI(t *testing.T) {
 		}
 	})
 
+	t.Run("deadlineDuringBody", func(t *testing.T) {
+		t.Parallel()
+
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			w.(http.Flusher).Flush()
+			<-r.Context().Done()
+		}))
+		t.Cleanup(srv.Close)
+
+		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+		defer cancel()
+		up, apiErr := StreamOpenAI(ctx, srv.Client(), srv.URL+"/v1", "sk-test", "m", messages)
+		if apiErr != nil {
+			t.Fatal(apiErr)
+		}
+		if up.Status != http.StatusOK {
+			t.Fatalf("status %d", up.Status)
+		}
+		<-ctx.Done()
+		// Nobody is receiving yet. A select on this already-done context drops the timeout.
+		time.Sleep(100 * time.Millisecond)
+		got := collectEvents(t, up.Events)
+		if len(got) != 1 || got[0] != (StreamEvent{ErrMsg: "上游超时"}) {
+			t.Fatalf("%+v", got)
+		}
+	})
+
 	t.Run("client", func(t *testing.T) {
 		t.Parallel()
 
