@@ -155,8 +155,8 @@ func TestDevLLM(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("client did not return")
 	}
-	if strings.Contains(logs.String(), "sk-test") {
-		t.Fatalf("cancel log leaked %q", logs.String())
+	if strings.Contains(logs.String(), "sk-test") || strings.Contains(logs.String(), "上游请求失败") || strings.Count(logs.String(), "llm chat protocol=") != 1 {
+		t.Fatalf("cancel log %q", logs.String())
 	}
 
 	res, err = http.Get(ts.URL + "/api/dev/resource/sdk/llm.js")

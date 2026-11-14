@@ -78,6 +78,7 @@ func (s *Server) postLLMChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if chat.Events == nil {
+		replyWithoutEvents(w, r)
 		return
 	}
 
@@ -112,6 +113,17 @@ func (s *Server) postLLMChat(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+}
+
+// replyWithoutEvents handles OpenChat returning no event channel.
+// A canceled request is left unanswered. An active request gets the pre-stream 502.
+func replyWithoutEvents(w http.ResponseWriter, r *http.Request) {
+	if r.Context().Err() != nil {
+		return
+	}
+	apiErr := &llm.Error{Status: http.StatusBadGateway, Message: "上游请求失败"}
+	logLLMError(apiErr)
+	writeLLMError(w, apiErr)
 }
 
 func (s *Server) llmSDK(w http.ResponseWriter, _ *http.Request) {
