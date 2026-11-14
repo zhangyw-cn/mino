@@ -301,3 +301,67 @@ func TestEscapingMinoSymlinkIsRejected(t *testing.T) {
 		t.Fatalf("wrote outside the workspace: %v", entries)
 	}
 }
+
+func TestInternalMinoSymlinkIsRejected(t *testing.T) {
+	root := t.TempDir()
+	inside := filepath.Join(root, "other")
+	if err := os.Mkdir(inside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(inside, filepath.Join(root, ".mino")); err != nil {
+		t.Fatal(err)
+	}
+	_, err := SaveSettings(root, SaveRequest{
+		DisplayName: "N", BaseURL: "https://example.com/v1", Protocol: ProtocolOpenAI,
+		KeyOp: KeyReplace, Key: "sk-new",
+	})
+	api, ok := err.(*Error)
+	if !ok || api.Status != 500 || api.Message != "无法读取模型配置" {
+		t.Fatalf("save: %#v", err)
+	}
+	entries, err := os.ReadDir(inside)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("wrote through the symlink: %v", entries)
+	}
+}
+
+func TestTomlSymlinkIsRejected(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	target := filepath.Join(outside, "config")
+	const original = "display_name = \"outside\"\n"
+	if err := os.WriteFile(target, []byte(original), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(root, ".mino")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "llm.toml")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadSettings(root); err == nil {
+		t.Fatal("load followed the toml symlink")
+	}
+	_, err := SaveSettings(root, SaveRequest{
+		DisplayName: "N", BaseURL: "https://example.com/v1", Protocol: ProtocolOpenAI,
+	})
+	api, ok := err.(*Error)
+	if !ok || api.Status != 500 {
+		t.Fatalf("save: %#v", err)
+	}
+	got, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != original {
+		t.Fatalf("target changed: %q", got)
+	}
+	if dest, err := os.Readlink(link); err != nil || dest != target {
+		t.Fatalf("symlink now %s (%v)", dest, err)
+	}
+}

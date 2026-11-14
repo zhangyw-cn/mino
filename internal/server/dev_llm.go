@@ -40,8 +40,8 @@ func (s *Server) getLLMSettings(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) putLLMSettings(w http.ResponseWriter, r *http.Request) {
-	raw, err := io.ReadAll(r.Body)
-	if err != nil {
+	raw, err := io.ReadAll(io.LimitReader(r.Body, 1<<20+1))
+	if err != nil || len(raw) > 1<<20 {
 		writeLLMError(w, &llm.Error{Status: http.StatusBadRequest, Message: "请求无效"})
 		return
 	}

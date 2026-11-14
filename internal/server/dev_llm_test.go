@@ -186,6 +186,39 @@ func TestDevLLM(t *testing.T) {
 	}
 }
 
+func TestDevLLMMissingKeyAndDefault(t *testing.T) {
+	_, ts, _ := newTestServer(t)
+	defer ts.Close()
+
+	res, body := devJSON(t, http.MethodPut, ts.URL+"/api/dev/llm/settings", `{"displayName":"N","baseUrl":"https://example.com/v1","protocol":"openai-completions"}`)
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("put status %d body %s", res.StatusCode, body)
+	}
+	res, body = devJSON(t, http.MethodPost, ts.URL+"/api/dev/llm/chat", `{"messages":[{"role":"user","content":"hi"}]}`)
+	if res.StatusCode != http.StatusBadRequest || !strings.Contains(body, "尚未填写 API 密钥") {
+		t.Fatalf("missing key status %d body %s", res.StatusCode, body)
+	}
+
+	res, body = devJSON(t, http.MethodPut, ts.URL+"/api/dev/llm/settings", `{"displayName":"N","baseUrl":"https://example.com/v1","protocol":"openai-completions","apiKey":"sk-test"}`)
+	if res.StatusCode != http.StatusOK || strings.Contains(body, "sk-test") {
+		t.Fatalf("put key status %d body %s", res.StatusCode, body)
+	}
+	res, body = devJSON(t, http.MethodPost, ts.URL+"/api/dev/llm/chat", `{"messages":[{"role":"user","content":"hi"}]}`)
+	if res.StatusCode != http.StatusBadRequest || !strings.Contains(body, "尚未设置默认模型") {
+		t.Fatalf("missing default status %d body %s", res.StatusCode, body)
+	}
+}
+
+func TestDevLLMSettingsBodyLimit(t *testing.T) {
+	_, ts, _ := newTestServer(t)
+	defer ts.Close()
+
+	res, body := devJSON(t, http.MethodPut, ts.URL+"/api/dev/llm/settings", strings.Repeat("x", 1<<20+1))
+	if res.StatusCode != http.StatusBadRequest || !strings.Contains(body, "请求无效") {
+		t.Fatalf("oversize status %d body %s", res.StatusCode, body)
+	}
+}
+
 func devJSON(t *testing.T, method, url, payload string) (*http.Response, string) {
 	t.Helper()
 	var reader io.Reader

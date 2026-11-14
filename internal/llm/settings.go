@@ -169,6 +169,11 @@ func SaveSettings(root string, req SaveRequest) (Settings, error) {
 		configured = true
 	}
 	final := filepath.Join(root, ".mino", "llm.toml")
+	if err := refuseNonRegular(final); err != nil {
+		_ = restoreKey(root, saved)
+		_ = os.Remove(tmpName)
+		return Settings{}, &Error{Status: 500, Message: "无法写入配置"}
+	}
 	if err := renameFile(tmpName, final); err != nil {
 		_ = restoreKey(root, saved)
 		_ = os.Remove(tmpName)
@@ -226,7 +231,7 @@ func readStored(root string) (storedSettings, string, bool, error) {
 		return storedSettings{}, "", false, err
 	}
 	path := filepath.Join(root, ".mino", "llm.toml")
-	data, err := os.ReadFile(path)
+	data, err := readRegular(path)
 	var stored storedSettings
 	if err != nil {
 		if !os.IsNotExist(err) {
@@ -445,22 +450,7 @@ func refuseEscapingMino(root string) error {
 		}
 		return err
 	}
-	if info.Mode()&os.ModeSymlink == 0 {
-		return nil
-	}
-	rootReal, err := filepath.EvalSymlinks(root)
-	if err != nil {
-		return err
-	}
-	real, err := filepath.EvalSymlinks(dir)
-	if err != nil {
-		return err
-	}
-	rel, err := filepath.Rel(filepath.Clean(rootReal), filepath.Clean(real))
-	if err != nil {
-		return err
-	}
-	if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+	if info.Mode()&os.ModeSymlink != 0 {
 		return errRefuseSymlink
 	}
 	return nil
@@ -528,9 +518,46 @@ func writeTOML(root string, stored storedSettings) error {
 		return err
 	}
 	final := filepath.Join(root, ".mino", "llm.toml")
+	if err := refuseNonRegular(final); err != nil {
+		_ = os.Remove(tmpName)
+		return err
+	}
 	if err := renameFile(tmpName, final); err != nil {
 		_ = os.Remove(tmpName)
 		return err
+	}
+	return nil
+}
+
+func readRegular(path string) ([]byte, error) {
+	if err := refuseNonRegular(path); err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !st.Mode().IsRegular() {
+		return nil, errRefuseSymlink
+	}
+	return io.ReadAll(f)
+}
+
+func refuseNonRegular(path string) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return errRefuseSymlink
 	}
 	return nil
 }
