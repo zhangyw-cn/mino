@@ -13,7 +13,7 @@
 1. 设置里可以维护一套连接：显示名、API 地址、协议、API 密钥，以及若干条模型（ID 和显示名），并指定其中一条为默认。
 2. 协议第一版支持 OpenAI Chat Completions 和 Anthropic Messages。
 3. `POST /api/dev/llm/chat` 只接受多轮 `messages`，流式返回助手可见文本。调用方不传模型。后端使用已保存的默认模型。
-4. 页面可以用 `/api/dev/llm/chat.js` 里的 `Mino.chat(messages, onText)` 完成这次调用。
+4. 页面可以用 `/api/dev/resource/sdk/llm.js` 里的 `Mino.chat(messages, onText)` 完成这次调用。
 5. 密钥只留在服务端。设置接口和现有的 `GET /api/config` 都不返回密钥。
 6. 保存后，下一次对话即使用新配置，不必重启 mino。
 
@@ -52,18 +52,21 @@
 
 ## 路径约定
 
-提供给工作区 HTML 的宿主能力，统一放在 `/api/dev/<能力>/` 下。大模型是第一项能力，整段都是 `/api/dev/llm/`：
+`/api/dev/` 下面分两类，互不混放。
+
+**能力接口**放在 `/api/dev/<能力>/`。一项能力的调用和设置读写都在它自己的这一段里。大模型是第一项能力：
 
 | 方法与路径 | 谁调用 | 作用 |
 |---|---|---|
 | `POST /api/dev/llm/chat` | 工作区 HTML | 流式对话 |
-| `GET /api/dev/llm/chat.js` | 工作区 HTML | `Mino.chat` 脚本 |
 | `GET /api/dev/llm/settings` | 设置页 | 读取连接，不返回密钥 |
 | `PUT /api/dev/llm/settings` | 设置页 | 保存连接 |
 
-短脚本请求的地址是 `POST /api/dev/llm/chat`。页面引用的脚本地址是 `/api/dev/llm/chat.js`。
+**给前端用的标准库**放在 `/api/dev/resource/<分类>/`。分类是这一层目录名。本版只有一类：`sdk`，放开发用的 JS 脚本。每个脚本一个文件，文件名是它所属的能力或工具名。大模型的脚本是 `GET /api/dev/resource/sdk/llm.js`。短脚本内部请求 `POST /api/dev/llm/chat`。
 
-以后新增同类能力时沿用这个前缀，例如下一项能力使用 `/api/dev/<能力>/`，而不是再挂到 `/api/` 根上。一项能力的调用、配套脚本和设置读写都放在它自己的这一段里。实现时把这段约定写进 `docs/dev-api.md`，并在该文件里列出现有的能力路径。新增或改动能力路径时先改 `docs/dev-api.md`。
+以后新增能力接口仍用 `/api/dev/<能力>/`，不挂到 `/api/` 根上，也不把脚本放进能力目录。以后新增标准库仍放在 `/api/dev/resource/<分类>/` 下；新的分类先写进 `docs/dev-api.md` 再实现。本版不新增 `sdk` 以外的分类。
+
+实现时把这两段约定写进 `docs/dev-api.md`，并列出已经存在的路径。新增或改动这些路径时先改 `docs/dev-api.md`。
 
 ## 模型配置
 
@@ -196,12 +199,12 @@ data: {"error":"上游请求失败"}
 
 ## 短脚本
 
-`web/src/llm/chat-client.ts` 导出组请求、读流和拼文本的函数，不触碰 `globalThis`。Vite 的入口是 `web/src/llm/chat-global.ts`，它调用该函数并设置 `globalThis.Mino.chat`。产物文件名固定为 `internal/ui/dist/chat.js`。工作台的 `index.html` 和 Markdown viewer 不引用它。与现有 UI 一样，这个产物提交进 `internal/ui/dist`，因此不跑 npm 也能被 Go 嵌入。`GET /api/dev/llm/chat.js` 原样返回该文件，`Content-Type` 为 `text/javascript; charset=utf-8`，`Cache-Control` 为 `no-cache`。
+`web/src/llm/chat-client.ts` 导出组请求、读流和拼文本的函数，不触碰 `globalThis`。Vite 的入口是 `web/src/llm/chat-global.ts`，它调用该函数并设置 `globalThis.Mino.chat`。产物文件名固定为 `internal/ui/dist/sdk/llm.js`。工作台的 `index.html` 和 Markdown viewer 不引用它。与现有 UI 一样，这个产物提交进 `internal/ui/dist`，因此不跑 npm 也能被 Go 嵌入。`GET /api/dev/resource/sdk/llm.js` 原样返回该文件，`Content-Type` 为 `text/javascript; charset=utf-8`，`Cache-Control` 为 `no-cache`。
 
 页面这样引入：
 
 ```html
-<script src="/api/dev/llm/chat.js"></script>
+<script src="/api/dev/resource/sdk/llm.js"></script>
 ```
 
 脚本设置 `globalThis.Mino.chat`。仅当 `Mino` 是非 `null`、非数组的普通对象时保留其字段并写入 `chat`；否则将 `Mino` 设为 `{ chat }`。
@@ -212,7 +215,7 @@ const reply = await Mino.chat(messages, function (text) {
 })
 ```
 
-`messages` 原样作为请求体，脚本不添加 `model`。只传一个参数，或第二个参数是 `undefined` 时，不调用文本回调。第二个参数是其他非函数值时，不发请求，Promise 以 `message` 为 `onText 必须是函数` 拒绝。传入函数时，每收到一个 `delta` 就用该段 `text` 调用一次。返回的 Promise 在 `done` 时兑现为按顺序拼好的完整字符串。
+`messages` 原样作为 `POST /api/dev/llm/chat` 的请求体，脚本不添加 `model`。只传一个参数，或第二个参数是 `undefined` 时，不调用文本回调。第二个参数是其他非函数值时，不发请求，Promise 以 `message` 为 `onText 必须是函数` 拒绝。传入函数时，每收到一个 `delta` 就用该段 `text` 调用一次。返回的 Promise 在 `done` 时兑现为按顺序拼好的完整字符串。
 
 失败时 Promise 拒绝。JSON 错误和流内 `error` 的 `Error.message` 都是接口给出的 `error` 句子。响应用不上上述形状时，`message` 为 `请求失败`。
 
@@ -240,11 +243,11 @@ const reply = await Mino.chat(messages, function (text) {
 
 列表下有「添加模型」。加上第一行时，该行成为默认。删掉当前默认行时，若还剩别的行，第一行成为默认；若已经没有行，默认清空。保存时先丢掉两侧去掉空白后都为空的行。若被丢掉的行正是默认行，且还剩别的行，第一行成为默认；若一行不剩，默认清空。然后才做本地校验：只填了一侧时不发请求，状态句为「模型 ID 和名称都要填写」。模型 ID 含空白时不发请求，状态句为「模型 ID 无效」。模型 ID 重复时不发请求，状态句为「模型 ID 不能重复」。
 
-`docs/config.md` 开头和 README 的设置段改为「预览」「工作区」「模型」三项，并指向 `docs/llm.md`。`docs/llm.md` 写明字段、保存后下次对话生效、密钥不回读，以及页面如何引用 `/api/dev/llm/chat.js`。模型配置不写入 `docs/config.md` 的 `config.toml` 键列表。
+`docs/config.md` 开头和 README 的设置段改为「预览」「工作区」「模型」三项，并指向 `docs/llm.md`。`docs/llm.md` 写明字段、保存后下次对话生效、密钥不回读，以及页面如何引用 `/api/dev/resource/sdk/llm.js`。模型配置不写入 `docs/config.md` 的 `config.toml` 键列表。
 
 ## 示例
 
-`example/playground/chat.html` 是一页自包含示例。它引入 `/api/dev/llm/chat.js`，有一个输入框和「发送」按钮。提交时禁用按钮，清空输出区，把输入框的文本作为单条 `user` 消息调用 `Mino.chat`，并用 `onText` 把片段追加到输出区。成功或失败后都重新启用按钮。失败时输出区显示 `error.message`。未配置时，用户看到的就是接口返回的那句错误。
+`example/playground/chat.html` 是一页自包含示例。它引入 `/api/dev/resource/sdk/llm.js`，有一个输入框和「发送」按钮。提交时禁用按钮，清空输出区，把输入框的文本作为单条 `user` 消息调用 `Mino.chat`，并用 `onText` 把片段追加到输出区。成功或失败后都重新启用按钮。失败时输出区显示 `error.message`。未配置时，用户看到的就是接口返回的那句错误。
 
 ## 测试
 
@@ -255,7 +258,7 @@ Go：
 - 缺文件时得到空连接。保存后 `llm.toml` 不含密钥，`llm-key` 权限为 `0600`。省略、替换、`null` 三种密钥写法。设置接口的 400 与 500。损坏文件返回 `无法读取模型配置`。
 - OpenAI 适配器核对路径、`Authorization`、`stream: true` 和消息原样转发；`delta.content` 成为片段；推理字段被忽略；`[DONE]` 或正常结束成为 `done`；非 2xx 且没有片段时成为 502。
 - Anthropic 适配器核对 `x-api-key`、`anthropic-version` 和 `max_tokens: 4096`；`system` 被抽出并合并；连续同角色被合并；第一条不是 `user` 时返回 400 且不发上游请求；`text_delta` 成为片段；思考增量被忽略。
-- HTTP 层拒绝对话里的 `model`；缺地址、密钥或默认模型时返回对应的 400；成功响应是按顺序的 `delta` 和 `done`；客户端断开后上游请求被取消；设置的 `GET` 与成功的 `PUT` 都不含密钥；`GET /api/dev/llm/chat.js` 的类型是 JavaScript。
+- HTTP 层拒绝对话里的 `model`；缺地址、密钥或默认模型时返回对应的 400；成功响应是按顺序的 `delta` 和 `done`；客户端断开后上游请求被取消；设置的 `GET` 与成功的 `PUT` 都不含密钥；`GET /api/dev/resource/sdk/llm.js` 的类型是 JavaScript。
 
 Vitest：
 
@@ -266,7 +269,7 @@ Vitest：
 
 实现时同步这四处：
 
-- 新增 `docs/dev-api.md`，写明 `/api/dev/<能力>/` 约定，并列出 `/api/dev/llm/chat`、`/api/dev/llm/chat.js`、`GET`/`PUT /api/dev/llm/settings`
+- 新增 `docs/dev-api.md`，写明能力接口 `/api/dev/<能力>/` 与标准库 `/api/dev/resource/<分类>/` 两条约定，并列出 `POST /api/dev/llm/chat`、`GET`/`PUT /api/dev/llm/settings`、`GET /api/dev/resource/sdk/llm.js`
 - 新增 `docs/llm.md`
 - `docs/config.md` 与 README 中设置分类的那句
 - 本说明里列出的接口、错误句子和文件名。后续改动先改本说明再改代码
