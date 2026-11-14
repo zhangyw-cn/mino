@@ -1,7 +1,7 @@
 # 单页 HTML 的标准大模型接口
 
 **Date:** 2026-11-14
-**Status:** Pending spec review
+**Status:** Approved
 **Scope:** 设置页维护一套模型连接，后端按该连接的协议和默认模型提供统一的流式对话接口，供工作区里的单页 HTML 调用。
 
 ## Problem
