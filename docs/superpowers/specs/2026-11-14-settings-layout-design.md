@@ -1,7 +1,7 @@
 # 设置页布局与控件
 
 **Date:** 2026-11-14
-**Status:** Pending spec review
+**Status:** Approved
 **Scope:** 重排设置页的骨架和控件尺寸。分类、草稿、保存时机、请求体和配置键保持不变。
 
 设置的会话、折叠和保存仍按 [2026-11-10-settings-category-panel-design.md](2026-11-10-settings-category-panel-design.md)、[2026-11-12-config-item-ui-design.md](2026-11-12-config-item-ui-design.md) 与 [2026-11-14-llm-chat-design.md](2026-11-14-llm-chat-design.md)。本文只改这些文档里设置页的排版和控件尺寸。行为与它们冲突时，以本文为准。
