@@ -1,9 +1,9 @@
 import { useSettingsSession, type SettingsCategory } from "./SettingsSession";
 
-const CATEGORIES: { id: SettingsCategory; label: string }[] = [
-  { id: "preview", label: "预览" },
-  { id: "workspace", label: "工作区" },
-  { id: "model", label: "模型" },
+const CATEGORIES: { id: SettingsCategory; label: string; caption: string }[] = [
+  { id: "preview", label: "预览", caption: "立刻生效" },
+  { id: "workspace", label: "工作区", caption: "下次启动" },
+  { id: "model", label: "模型", caption: "下次对话" },
 ];
 
 export function SettingsCategoryList() {
@@ -16,13 +16,15 @@ export function SettingsCategoryList() {
           <button
             key={item.id}
             type="button"
-            className={`mino-list-row flex h-row w-full items-center px-2 text-left text-body text-fg ${
+            aria-label={item.label}
+            className={`mino-list-row flex w-full flex-col items-start px-2 py-1.5 text-left ${
               selected ? "mino-selected" : ""
             }`}
             aria-current={selected ? "true" : undefined}
             onClick={() => setCategory(item.id)}
           >
-            {item.label}
+            <span className="text-body text-fg">{item.label}</span>
+            <span className="text-caption text-muted">{item.caption}</span>
           </button>
         );
       })}

@@ -113,6 +113,17 @@ describe("SettingsSession", () => {
     expect(view.getByRole("textbox", { name: "名称" })).toHaveValue("demox");
   });
 
+  it("shows when each category applies under its name", () => {
+    const view = render(<SessionTree />);
+    expect(view.getByRole("button", { name: "预览" })).toHaveAccessibleName("预览");
+    expect(view.getByRole("button", { name: "工作区" })).toHaveAccessibleName("工作区");
+    expect(view.getByRole("button", { name: "模型" })).toHaveAccessibleName("模型");
+    expect(view.getByText("立刻生效")).toBeTruthy();
+    expect(view.getByText("下次启动")).toBeTruthy();
+    expect(view.getByText("下次对话")).toBeTruthy();
+    expect(view.getByRole("button", { name: "预览" }).className).not.toContain("h-row");
+  });
+
   it("shows a retry and no text fields when config has not loaded", async () => {
     const user = userEvent.setup();
     const onRetry = vi.fn();
