@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
 import { keyLine } from "./model-form";
+import { SettingsField } from "./SettingsField";
 import { useSettingsSession } from "./SettingsSession";
 
 const PROTOCOLS = [
@@ -7,59 +7,42 @@ const PROTOCOLS = [
   { value: "anthropic-messages", label: "Anthropic" },
 ] as const;
 
-function Field({
-  label,
-  caption,
-  children,
-}: {
-  label: string;
-  caption: string;
-  children: ReactNode;
-}) {
-  return (
-    <div className="flex flex-col gap-1">
-      <label className="flex flex-col gap-1">
-        {label}
-        {children}
-      </label>
-      <p className="text-caption text-muted">{caption}</p>
-    </div>
-  );
-}
-
 export function ModelSettings() {
   const session = useSettingsSession();
   const line = keyLine(session.keyConfigured, session.keyInput, session.clearKey);
   return (
     <form
-      className="flex flex-col gap-3 px-3 py-2 text-ui text-fg"
+      className="flex flex-col gap-5 px-3 py-2 text-ui text-fg"
       onSubmit={(event) => {
         event.preventDefault();
         void session.saveModel();
       }}
     >
-      <Field label="显示名" caption="这套连接在设置里的名字。">
+      <SettingsField label="显示名" caption="这套连接在设置里的名字。">
         <input
-          className="h-control rounded-control border border-line bg-canvas px-2"
+          className="h-settings w-full rounded-control border border-line bg-canvas px-2.5"
           value={session.displayName}
           disabled={session.modelSaving}
           onChange={(event) => session.editDisplayName(event.target.value)}
         />
-      </Field>
-      <Field label="API 地址" caption="OpenAI 兼容填到 /v1。Anthropic 填源站根。">
+      </SettingsField>
+      <SettingsField label="API 地址" caption="OpenAI 兼容填到 /v1。Anthropic 填源站根。">
         <input
-          className="h-control rounded-control border border-line bg-canvas px-2"
+          className="h-settings w-full rounded-control border border-line bg-canvas px-2.5"
           value={session.baseUrl}
           disabled={session.modelSaving}
           onChange={(event) => session.editBaseUrl(event.target.value)}
         />
-      </Field>
-      <div className="flex flex-col gap-1">
-        <span id="llm-protocol-label">协议</span>
+      </SettingsField>
+      <SettingsField
+        label="协议"
+        labelId="llm-protocol-label"
+        caption="OpenAI 走 Chat Completions。Anthropic 走 Messages。"
+      >
         <div
           role="radiogroup"
           aria-labelledby="llm-protocol-label"
-          className="flex h-control w-fit overflow-hidden rounded-control border border-line"
+          className="flex h-settings w-fit overflow-hidden rounded-control border border-line"
         >
           {PROTOCOLS.map((item) => (
             <label
@@ -81,33 +64,35 @@ export function ModelSettings() {
             </label>
           ))}
         </div>
-        <p className="text-caption text-muted">OpenAI 走 Chat Completions。Anthropic 走 Messages。</p>
-      </div>
-      <div className="flex flex-col gap-1">
-        <label className="flex flex-col gap-1">
-          API 密钥
-          <input
-            className="h-control rounded-control border border-line bg-canvas px-2"
-            type="password"
-            autoComplete="new-password"
-            value={session.keyInput}
-            disabled={session.modelSaving}
-            onChange={(event) => session.editKey(event.target.value)}
-          />
-        </label>
-        <p className="text-caption text-muted">只写在本机。留空表示不修改。</p>
-        <p className="text-caption text-muted">{line}</p>
-        {line === "已填写" ? (
-          <button
-            type="button"
-            className="mino-chrome-button h-control w-fit rounded-control border border-line px-2"
-            disabled={session.modelSaving}
-            onClick={session.clearStoredKey}
-          >
-            清除密钥
-          </button>
-        ) : null}
-      </div>
+      </SettingsField>
+      <SettingsField
+        label="API 密钥"
+        caption="只写在本机。留空表示不修改。"
+        after={
+          <>
+            <p className="mt-1 text-caption text-muted">{line}</p>
+            {line === "已填写" ? (
+              <button
+                type="button"
+                className="mino-chrome-button mt-2 h-settings w-fit rounded-control border border-line px-2.5"
+                disabled={session.modelSaving}
+                onClick={session.clearStoredKey}
+              >
+                清除密钥
+              </button>
+            ) : null}
+          </>
+        }
+      >
+        <input
+          className="h-settings w-full rounded-control border border-line bg-canvas px-2.5"
+          type="password"
+          autoComplete="new-password"
+          value={session.keyInput}
+          disabled={session.modelSaving}
+          onChange={(event) => session.editKey(event.target.value)}
+        />
+      </SettingsField>
       <div className="flex flex-col gap-2">
         <div>模型</div>
         {session.modelRows.map((row, index) => (
@@ -115,7 +100,7 @@ export function ModelSettings() {
             <label className="flex items-center gap-1">
               模型 ID
               <input
-                className="h-control rounded-control border border-line bg-canvas px-2"
+                className="h-settings rounded-control border border-line bg-canvas px-2"
                 value={row.id}
                 disabled={session.modelSaving}
                 onChange={(event) => session.editModelId(index, event.target.value)}
@@ -124,7 +109,7 @@ export function ModelSettings() {
             <label className="flex items-center gap-1">
               名称
               <input
-                className="h-control rounded-control border border-line bg-canvas px-2"
+                className="h-settings rounded-control border border-line bg-canvas px-2"
                 value={row.name}
                 disabled={session.modelSaving}
                 onChange={(event) => session.editModelName(index, event.target.value)}
@@ -147,7 +132,7 @@ export function ModelSettings() {
             </label>
             <button
               type="button"
-              className="mino-chrome-button h-control rounded-control border border-line px-2"
+              className="mino-chrome-button h-settings w-fit rounded-control border border-line px-2"
               disabled={session.modelSaving}
               onClick={() => session.deleteModel(index)}
             >
@@ -157,7 +142,7 @@ export function ModelSettings() {
         ))}
         <button
           type="button"
-          className="mino-chrome-button h-control w-fit rounded-control border border-line px-2"
+          className="mino-chrome-button h-settings w-fit rounded-control border border-line px-2"
           disabled={session.modelSaving}
           onClick={session.addModel}
         >
@@ -168,7 +153,7 @@ export function ModelSettings() {
       <div className="flex flex-col gap-1">
         <button
           type="submit"
-          className="mino-chrome-button h-control rounded-control border border-line px-2"
+          className="mino-chrome-button h-settings w-fit rounded-control border border-line px-2"
           disabled={session.modelSaving}
         >
           保存

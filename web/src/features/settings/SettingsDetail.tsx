@@ -1,6 +1,6 @@
-import type { ReactNode } from "react";
 import { WIDTH_LABELS, type PreviewWidth } from "../../lib/preview-width";
 import { ModelSettings } from "./ModelSettings";
+import { SettingsField } from "./SettingsField";
 import { useSettingsSession } from "./SettingsSession";
 
 const WIDTHS: PreviewWidth[] = ["standard", "wide", "full"];
@@ -11,26 +11,6 @@ export type SettingsDetailProps = {
   widthError: string | null;
   concealed: boolean;
 };
-
-function Field({
-  label,
-  caption,
-  children,
-}: {
-  label: string;
-  caption: string;
-  children: ReactNode;
-}) {
-  return (
-    <div className="flex flex-col gap-1">
-      <label className="flex flex-col gap-1">
-        {label}
-        {children}
-      </label>
-      <p className="text-caption text-muted">{caption}</p>
-    </div>
-  );
-}
 
 export function SettingsDetail({
   previewWidth,
@@ -49,34 +29,38 @@ export function SettingsDetail({
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
         {session.category === "preview" ? (
-          <div className="flex flex-col gap-1 px-3 py-2 text-ui text-fg">
-            <span id="preview-width-label">预览宽度</span>
-            <div
-              role="radiogroup"
-              aria-labelledby="preview-width-label"
-              className="flex h-control w-fit overflow-hidden rounded-control border border-line"
+          <div className="flex flex-col gap-5 px-3 py-2">
+            <SettingsField
+              label="预览宽度"
+              labelId="preview-width-label"
+              caption="立刻用于所有 Markdown 文件。"
+              error={widthError}
             >
-              {WIDTHS.map((mode) => (
-                <label
-                  key={mode}
-                  className={`mino-segment flex items-center border-r border-line px-2 last:border-r-0 ${
-                    previewWidth === mode ? "mino-selected" : ""
-                  }`}
-                >
-                  <input
-                    className="sr-only"
-                    type="radio"
-                    name="preview-width"
-                    value={mode}
-                    checked={previewWidth === mode}
-                    onChange={() => onPreviewWidthChange(mode)}
-                  />
-                  {WIDTH_LABELS[mode]}
-                </label>
-              ))}
-            </div>
-            <p className="text-caption text-muted">立刻用于所有 Markdown 文件。</p>
-            {widthError ? <p role="alert">{widthError}</p> : null}
+              <div
+                role="radiogroup"
+                aria-labelledby="preview-width-label"
+                className="flex h-settings w-fit overflow-hidden rounded-control border border-line"
+              >
+                {WIDTHS.map((mode) => (
+                  <label
+                    key={mode}
+                    className={`mino-segment flex items-center border-r border-line px-2 last:border-r-0 ${
+                      previewWidth === mode ? "mino-selected" : ""
+                    }`}
+                  >
+                    <input
+                      className="sr-only"
+                      type="radio"
+                      name="preview-width"
+                      value={mode}
+                      checked={previewWidth === mode}
+                      onChange={() => onPreviewWidthChange(mode)}
+                    />
+                    {WIDTH_LABELS[mode]}
+                  </label>
+                ))}
+              </div>
+            </SettingsField>
           </div>
         ) : session.category === "model" ? (
           session.llmError ? (
@@ -108,50 +92,50 @@ export function SettingsDetail({
           ) : null
         ) : (
           <form
-            className="flex flex-col gap-3 px-3 py-2 text-ui text-fg"
+            className="flex flex-col gap-5 px-3 py-2 text-fg"
             onSubmit={(event) => {
               event.preventDefault();
               void session.save();
             }}
           >
-            <Field label="名称" caption="命令中心里显示的工作区名。">
+            <SettingsField label="名称" caption="命令中心里显示的工作区名。">
               <input
-                className="h-control rounded-control border border-line bg-canvas px-2"
+                className="h-settings w-full rounded-control border border-line bg-canvas px-2.5"
                 value={session.name}
                 disabled={session.saving}
                 onChange={(event) => session.editName(event.target.value)}
               />
-            </Field>
-            <Field label="端口" caption="0 到 65535。0 表示启动时自选。">
+            </SettingsField>
+            <SettingsField label="端口" caption="0 到 65535。0 表示启动时自选。">
               <input
-                className="h-control rounded-control border border-line bg-canvas px-2"
+                className="h-settings w-full rounded-control border border-line bg-canvas px-2.5"
                 value={session.port}
                 inputMode="numeric"
                 disabled={session.saving}
                 onChange={(event) => session.editPort(event.target.value)}
               />
-            </Field>
-            <Field label="监听地址" caption="非本机地址会把工作台暴露到网络上。">
+            </SettingsField>
+            <SettingsField label="监听地址" caption="非本机地址会把工作台暴露到网络上。">
               <input
-                className="h-control rounded-control border border-line bg-canvas px-2"
+                className="h-settings w-full rounded-control border border-line bg-canvas px-2.5"
                 value={session.host}
                 disabled={session.saving}
                 onChange={(event) => session.editHost(event.target.value)}
               />
-            </Field>
-            <Field label="忽略规则" caption="每行一条 glob。空行会丢掉。">
+            </SettingsField>
+            <SettingsField label="忽略规则" caption="每行一条 glob。空行会丢掉。">
               <textarea
-                rows={4}
-                className="rounded-control border border-line bg-canvas px-2 py-1"
+                rows={6}
+                className="w-full rounded-control border border-line bg-canvas px-2.5 py-1"
                 value={session.ignoreText}
                 disabled={session.saving}
                 onChange={(event) => session.editIgnore(event.target.value)}
               />
-            </Field>
+            </SettingsField>
             <div className="flex flex-col gap-1">
               <button
                 type="submit"
-                className="mino-chrome-button h-control rounded-control border border-line px-2"
+                className="mino-chrome-button h-settings w-fit rounded-control border border-line px-2.5"
                 disabled={session.saving}
               >
                 保存

@@ -622,4 +622,26 @@ describe("SettingsSession", () => {
     expect(view.getByRole("status")).not.toHaveTextContent("显示名不能为空");
     expect(view.getByRole("status")).toHaveTextContent(modelIdle);
   });
+
+  it("uses the 30px settings control and a six-row ignore list", async () => {
+    const user = userEvent.setup();
+    const view = render(<SessionTree />);
+    const widthGroup = view.getByRole("radiogroup", { name: "预览宽度" });
+    expect(widthGroup.className).toContain("h-settings");
+    expect(widthGroup.className).not.toContain("h-control");
+
+    await user.click(view.getByRole("button", { name: "工作区" }));
+    const port = view.getByRole("textbox", { name: "端口" });
+    expect(port.className).toContain("h-settings");
+    expect(port.className).not.toContain("h-control");
+    expect(port).toHaveAttribute("inputmode", "numeric");
+    expect(port).not.toHaveAttribute("type", "number");
+    const ignore = view.getByRole("textbox", { name: "忽略规则" });
+    expect(ignore.tagName).toBe("TEXTAREA");
+    expect(ignore).toHaveAttribute("rows", "6");
+    const save = view.getByRole("button", { name: "保存" });
+    expect(save.className).toContain("h-settings");
+    expect(save.className).toContain("w-fit");
+    expect(save.className).not.toContain("h-control");
+  });
 });
