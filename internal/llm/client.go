@@ -20,6 +20,9 @@ func UpstreamClient() *http.Client {
 	return &http.Client{
 		Timeout:   5 * time.Minute,
 		Transport: transport,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
 	}
 }
 

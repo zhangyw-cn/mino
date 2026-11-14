@@ -93,6 +93,7 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
   const llmRequest = useRef(0);
   const llmSaveRequest = useRef(0);
   const llmEpoch = useRef(0);
+  const llmSaveTail = useRef<Promise<void>>(Promise.resolve());
   const [openSignal, setOpenSignal] = useState<PreviewOpenSignal>(() => ({
     path: "",
     force: false,
@@ -230,14 +231,18 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
     }
   }, []);
 
-  const saveModel = useCallback(async (body: LLMSaveBody) => {
+  const saveModel = useCallback((body: LLMSaveBody) => {
     const request = ++llmSaveRequest.current;
     llmEpoch.current += 1;
     const epoch = llmEpoch.current;
-    const next = await putLLMSettings(body);
-    if (llmSaveRequest.current !== request || llmEpoch.current !== epoch) return;
-    llmEpoch.current += 1;
-    setLLM(next);
+    const run = llmSaveTail.current.catch(() => undefined).then(async () => {
+      const next = await putLLMSettings(body);
+      if (llmSaveRequest.current !== request || llmEpoch.current !== epoch) return;
+      llmEpoch.current += 1;
+      setLLM(next);
+    });
+    llmSaveTail.current = run;
+    return run;
   }, []);
 
   const openQuickOpen = useCallback(() => {

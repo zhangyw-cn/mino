@@ -201,3 +201,103 @@ func TestSaveRestoresKeyWhenTOMLRenameFails(t *testing.T) {
 		})
 	}
 }
+
+func TestSymlinkKeyOutsideWorkspaceIsRejected(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	target := filepath.Join(outside, "secret")
+	const original = "outside-secret"
+	if err := os.WriteFile(target, []byte(original), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(root, ".mino")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "llm-key")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := chmodKey(root); err == nil {
+		t.Fatal("chmod followed the symlink")
+	}
+	if err := writeKey(root, "sk-new"); err == nil {
+		t.Fatal("write followed the symlink")
+	}
+	_, err := SaveSettings(root, SaveRequest{
+		DisplayName: "N", BaseURL: "https://example.com/v1", Protocol: ProtocolOpenAI,
+		KeyOp: KeyReplace, Key: "sk-new",
+	})
+	api, ok := err.(*Error)
+	if !ok || api.Status != 500 {
+		t.Fatalf("save: %#v", err)
+	}
+	if _, err := LoadSettings(root); err == nil {
+		t.Fatal("load followed the symlink")
+	}
+
+	got, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != original {
+		t.Fatalf("target changed: %q", got)
+	}
+	info, err := os.Lstat(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o644 {
+		t.Fatalf("mode %o", info.Mode().Perm())
+	}
+	gotLink, err := os.Readlink(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotLink != target {
+		t.Fatalf("symlink now %s", gotLink)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "llm.toml")); !os.IsNotExist(err) {
+		t.Fatal("toml written through the symlink setup")
+	}
+}
+
+func TestEscapingMinoSymlinkIsRejected(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	sentinel := filepath.Join(outside, "keep")
+	if err := os.WriteFile(sentinel, []byte("stay"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, ".mino")); err != nil {
+		t.Fatal(err)
+	}
+	_, err := LoadSettings(root)
+	api, ok := err.(*Error)
+	if !ok || api.Status != 500 || api.Message != "无法读取模型配置" {
+		t.Fatalf("load: %#v", err)
+	}
+	_, err = SaveSettings(root, SaveRequest{
+		DisplayName: "N", BaseURL: "https://example.com/v1", Protocol: ProtocolOpenAI,
+		KeyOp: KeyReplace, Key: "sk-new",
+	})
+	api, ok = err.(*Error)
+	if !ok || api.Status != 500 {
+		t.Fatalf("save: %#v", err)
+	}
+	got, err := os.ReadFile(sentinel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "stay" {
+		t.Fatalf("sentinel changed: %q", got)
+	}
+	entries, err := os.ReadDir(outside)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "keep" {
+		t.Fatalf("wrote outside the workspace: %v", entries)
+	}
+}

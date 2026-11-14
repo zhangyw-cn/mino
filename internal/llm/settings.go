@@ -2,11 +2,16 @@ package llm
 
 import (
 	"bytes"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"io"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"unicode"
 
 	"github.com/BurntSushi/toml"
@@ -217,6 +222,9 @@ func readStoredLocked(root string) (storedSettings, string, bool, error) {
 }
 
 func readStored(root string) (storedSettings, string, bool, error) {
+	if err := refuseEscapingMino(root); err != nil {
+		return storedSettings{}, "", false, err
+	}
 	path := filepath.Join(root, ".mino", "llm.toml")
 	data, err := os.ReadFile(path)
 	var stored storedSettings
@@ -238,8 +246,10 @@ func readStored(root string) (storedSettings, string, bool, error) {
 	return stored, key, configured, nil
 }
 
+var errRefuseSymlink = errors.New("refusing to follow a symlink")
+
 func readKey(root string) (string, bool, error) {
-	data, err := os.ReadFile(filepath.Join(root, ".mino", "llm-key"))
+	data, err := readKeyFile(root)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return "", false, nil
@@ -254,31 +264,206 @@ func readKey(root string) (string, bool, error) {
 }
 
 func writeKey(root, key string) error {
-	dir := filepath.Join(root, ".mino")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	dir, err := minoDir(root, true)
+	if err != nil {
 		return err
 	}
-	path := filepath.Join(dir, "llm-key")
-	if err := os.WriteFile(path, []byte(key), 0o600); err != nil {
-		return err
-	}
-	return os.Chmod(path, 0o600)
+	return writeKeyFile(dir, []byte(key))
 }
 
 func chmodKey(root string) error {
-	err := os.Chmod(filepath.Join(root, ".mino", "llm-key"), 0o600)
-	if os.IsNotExist(err) {
-		return nil
+	if err := refuseEscapingMino(root); err != nil {
+		return err
 	}
-	return err
+	path := filepath.Join(root, ".mino", "llm-key")
+	info, err := os.Lstat(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return errRefuseSymlink
+	}
+	return chmodRegular(path, 0o600)
 }
 
 func removeKey(root string) error {
-	err := os.Remove(filepath.Join(root, ".mino", "llm-key"))
-	if os.IsNotExist(err) {
+	if err := refuseEscapingMino(root); err != nil {
+		return err
+	}
+	path := filepath.Join(root, ".mino", "llm-key")
+	info, err := os.Lstat(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return errRefuseSymlink
+	}
+	return os.Remove(path)
+}
+
+func readKeyFile(root string) ([]byte, error) {
+	if err := refuseEscapingMino(root); err != nil {
+		return nil, err
+	}
+	path := filepath.Join(root, ".mino", "llm-key")
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errRefuseSymlink
+	}
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !st.Mode().IsRegular() {
+		return nil, errRefuseSymlink
+	}
+	return io.ReadAll(f)
+}
+
+func writeKeyFile(dir string, data []byte) error {
+	tmp, err := createTempNoFollow(dir)
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tmp.Close()
+			_ = os.Remove(tmpName)
+		}
+	}()
+	if _, err := tmp.Write(data); err != nil {
+		return err
+	}
+	info, err := tmp.Stat()
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return errRefuseSymlink
+	}
+	if err := tmp.Chmod(0o600); err != nil {
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	final := filepath.Join(dir, "llm-key")
+	finalInfo, err := os.Lstat(final)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	if err == nil && !finalInfo.Mode().IsRegular() {
+		return errRefuseSymlink
+	}
+	if err := os.Rename(tmpName, final); err != nil {
+		return err
+	}
+	committed = true
+	return nil
+}
+
+func createTempNoFollow(dir string) (*os.File, error) {
+	for range 100 {
+		var buf [8]byte
+		if _, err := rand.Read(buf[:]); err != nil {
+			return nil, err
+		}
+		name := filepath.Join(dir, ".llm-key-"+hex.EncodeToString(buf[:])+".tmp")
+		f, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o600)
+		if os.IsExist(err) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		return f, nil
+	}
+	return nil, errors.New("无法创建临时密钥文件")
+}
+
+func chmodRegular(path string, mode os.FileMode) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return errRefuseSymlink
+	}
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if !st.Mode().IsRegular() {
+		return errRefuseSymlink
+	}
+	return f.Chmod(mode)
+}
+
+func minoDir(root string, create bool) (string, error) {
+	if err := refuseEscapingMino(root); err != nil {
+		return "", err
+	}
+	dir := filepath.Join(root, ".mino")
+	if create {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return "", err
+		}
+		if err := refuseEscapingMino(root); err != nil {
+			return "", err
+		}
+	}
+	return dir, nil
+}
+
+func refuseEscapingMino(root string) error {
+	dir := filepath.Join(root, ".mino")
+	info, err := os.Lstat(dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	if info.Mode()&os.ModeSymlink == 0 {
 		return nil
 	}
-	return err
+	rootReal, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return err
+	}
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return err
+	}
+	rel, err := filepath.Rel(filepath.Clean(rootReal), filepath.Clean(real))
+	if err != nil {
+		return err
+	}
+	if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return errRefuseSymlink
+	}
+	return nil
 }
 
 type keyBackup struct {
@@ -288,15 +473,21 @@ type keyBackup struct {
 }
 
 func rememberKey(root string) (keyBackup, error) {
+	if err := refuseEscapingMino(root); err != nil {
+		return keyBackup{}, err
+	}
 	path := filepath.Join(root, ".mino", "llm-key")
-	info, err := os.Stat(path)
+	info, err := os.Lstat(path)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return keyBackup{}, nil
 		}
 		return keyBackup{}, err
 	}
-	data, err := os.ReadFile(path)
+	if !info.Mode().IsRegular() {
+		return keyBackup{}, errRefuseSymlink
+	}
+	data, err := readKeyFile(root)
 	if err != nil {
 		return keyBackup{}, err
 	}
@@ -304,18 +495,20 @@ func rememberKey(root string) (keyBackup, error) {
 }
 
 func restoreKey(root string, saved keyBackup) error {
-	path := filepath.Join(root, ".mino", "llm-key")
 	if !saved.existed {
-		err := os.Remove(path)
-		if err != nil && !os.IsNotExist(err) {
-			return err
-		}
-		return nil
+		return removeKey(root)
 	}
-	if err := os.WriteFile(path, saved.data, saved.mode); err != nil {
+	dir, err := minoDir(root, true)
+	if err != nil {
 		return err
 	}
-	return os.Chmod(path, saved.mode)
+	if err := writeKeyFile(dir, saved.data); err != nil {
+		return err
+	}
+	if saved.mode == 0o600 {
+		return nil
+	}
+	return chmodRegular(filepath.Join(dir, "llm-key"), saved.mode)
 }
 
 func applyKey(root string, op KeyOp, key string) error {
@@ -343,8 +536,8 @@ func writeTOML(root string, stored storedSettings) error {
 }
 
 func stageTOML(root string, stored storedSettings) (string, error) {
-	dir := filepath.Join(root, ".mino")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	dir, err := minoDir(root, true)
+	if err != nil {
 		return "", err
 	}
 	if stored.Models == nil {

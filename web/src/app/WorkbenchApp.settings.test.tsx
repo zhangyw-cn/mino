@@ -769,4 +769,88 @@ describe("Workbench settings", () => {
     });
     expect(view.getByRole("textbox", { name: "显示名" })).toHaveValue("renamed");
   });
+
+  it("queues overlapping model saves and keeps the later connection", async () => {
+    const user = userEvent.setup();
+    let puts = 0;
+    const pending: { body: string; resolve: (response: Response) => void }[] = [];
+    const loaded = {
+      ...emptyLLM,
+      displayName: "loaded",
+      baseUrl: "https://example.test/v1",
+    };
+    stubApis({
+      llmGet: () => json(loaded),
+      llmPut(body) {
+        puts += 1;
+        return new Promise((resolve) => {
+          pending.push({ body, resolve });
+        });
+      },
+    });
+    const view = render(<WorkbenchApp />);
+    await user.click(view.getByRole("button", { name: "设置" }));
+    await user.click(view.getByRole("button", { name: "模型" }));
+    const name = await view.findByRole("textbox", { name: "显示名" });
+    expect(name).toHaveValue("loaded");
+    await user.clear(name);
+    await user.type(name, "first");
+    await user.click(view.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(puts).toBe(1));
+
+    await user.click(view.getByRole("button", { name: "Explorer" }));
+    await user.click(view.getByRole("button", { name: "设置" }));
+    await user.click(view.getByRole("button", { name: "模型" }));
+    await waitFor(() => expect(view.getByRole("textbox", { name: "显示名" })).toHaveValue("loaded"));
+    const again = view.getByRole("textbox", { name: "显示名" });
+    await user.clear(again);
+    await user.type(again, "later");
+    await user.click(view.getByRole("button", { name: "保存" }));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(puts).toBe(1);
+
+    const first = JSON.parse(pending[0].body) as {
+      displayName: string;
+      baseUrl: string;
+      protocol: string;
+      defaultModel: string;
+      models: { id: string; name: string }[];
+    };
+    expect(first.displayName).toBe("first");
+    pending[0].resolve(
+      json({
+        displayName: "older-connection",
+        baseUrl: "https://older.example/v1",
+        protocol: first.protocol,
+        keyConfigured: false,
+        defaultModel: first.defaultModel,
+        models: first.models,
+      }),
+    );
+    await waitFor(() => expect(puts).toBe(2));
+    expect(view.getByRole("textbox", { name: "显示名" })).toHaveValue("later");
+    expect(view.getByRole("textbox", { name: "API 地址" })).toHaveValue("https://example.test/v1");
+
+    const second = JSON.parse(pending[1].body) as typeof first;
+    expect(second.displayName).toBe("later");
+    expect(second.baseUrl).toBe("https://example.test/v1");
+    pending[1].resolve(
+      json({
+        displayName: second.displayName,
+        baseUrl: second.baseUrl,
+        protocol: second.protocol,
+        keyConfigured: false,
+        defaultModel: second.defaultModel,
+        models: second.models,
+      }),
+    );
+    await waitFor(() => {
+      expect(view.getByRole("textbox", { name: "显示名" })).toHaveValue("later");
+      expect(view.getByRole("textbox", { name: "API 地址" })).toHaveValue("https://example.test/v1");
+      expect(view.getByRole("status")).toHaveTextContent("已保存。下次对话即生效。");
+    });
+    expect(puts).toBe(2);
+  });
 });
