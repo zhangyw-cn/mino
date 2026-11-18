@@ -92,7 +92,7 @@ Markdown is shown through a sanitized viewer (not a raw executable document). Th
 
 ## Security
 
-**Only use workspaces you trust.** Previewed HTML files are served from the same origin as the Mino UI and run inside an iframe without a `sandbox` attribute, so they keep access to `localStorage`, cookies, and the same origin's endpoints. That means a previewed page can call `/api/*` (including `/api/raw/*.md` for catalog Markdown source and `/api/html/…` for pre-rendered Markdown HTML) and read any file exposed under `/apps/*`, and it can read or overwrite browser storage belonging to other apps in the same workspace. This is deliberate: sandboxing would break the self-contained apps Mino exists to run, which commonly persist state in `localStorage`.
+**Only use workspaces you trust.** Previewed HTML files are served from the same origin as the Mino UI and run inside an iframe without a `sandbox` attribute, so they keep access to `localStorage`, cookies, and the same origin's endpoints. That means a previewed page can call `/api/*` (including `/api/raw/*.md` for catalog Markdown source and `/api/html/…` for pre-rendered Markdown HTML) and read any file exposed under `/apps/*`, and it can read or overwrite browser storage belonging to other apps in the same workspace. This is deliberate: sandboxing would break the self-contained apps Mino exists to run, which commonly persist state in `localStorage`. Workspace HTML can ask Mino to perform one outbound text HTTP call; see `docs/http.md`.
 
 Allowlisted companion files are served from the same origin under `/apps/` as well. That includes `json` and `wasm` on the allowlist, so treat config or build artifacts in the workspace as readable by any previewed HTML app.
 
