@@ -49,6 +49,9 @@ func TestParse(t *testing.T) {
 		{`{"method":"POST","url":"https://@example.com/"}`, "地址无效"},
 		{`{"method":"POST","url":"ftp://example.com/"}`, "地址无效"},
 		{`{"method":"POST","url":"example.com"}`, "地址无效"},
+		{`{"method":"GET","url":"http://:8080/x"}`, "地址无效"},
+		{`{"method":"GET","url":"http://:/x"}`, "地址无效"},
+		{`{"method":"GET","url":"http://[]/x"}`, "地址无效"},
 	}
 	for _, tc := range cases {
 		req, apiErr := Parse([]byte(tc.body))
@@ -60,6 +63,20 @@ func TestParse(t *testing.T) {
 		}
 		if strings.Contains(tc.body, "token=secret") && !strings.Contains(req.URL, "token=secret") {
 			t.Fatal("semantic error dropped the url")
+		}
+	}
+
+	for _, body := range []string{
+		`{"method":"get","url":"https://example.com","body":1}`,
+		`{"method":"get","url":"not a url","headers":[]}`,
+		`{"method":"get","url":"https://example.com","headers":{"X-A":1}}`,
+	} {
+		req, apiErr := Parse([]byte(body))
+		if apiErr == nil || apiErr.Status != 400 || apiErr.Message != "请求无效" {
+			t.Fatalf("shape %s got status %v message %v", body, statusOf(apiErr), messageOf(apiErr))
+		}
+		if req.Method != "" || req.URL != "" {
+			t.Fatalf("shape %s want zero request, got %+v", body, req)
 		}
 	}
 

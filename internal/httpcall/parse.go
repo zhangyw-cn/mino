@@ -59,6 +59,16 @@ func Parse(raw []byte) (Request, *Error) {
 	if !ok {
 		return Request{}, invalidBody()
 	}
+	if rawHeaders, ok := obj["headers"]; ok {
+		if !headersShapeOK(rawHeaders) {
+			return Request{}, invalidBody()
+		}
+	}
+	if rawBody, ok := obj["body"]; ok {
+		if _, ok := jsonString(rawBody); !ok {
+			return Request{}, invalidBody()
+		}
+	}
 	req := Request{Method: strings.TrimSpace(method), URL: strings.TrimSpace(rawURL)}
 	switch req.Method {
 	case "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE":
@@ -90,10 +100,23 @@ func Parse(raw []byte) (Request, *Error) {
 
 func validateURL(raw string) *Error {
 	parsed, err := url.Parse(raw)
-	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.User != nil || parsed.Fragment != "" {
+	if err != nil || parsed.Hostname() == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.User != nil || parsed.Fragment != "" {
 		return &Error{Status: http.StatusBadRequest, Message: "地址无效"}
 	}
 	return nil
+}
+
+func headersShapeOK(raw json.RawMessage) bool {
+	fields, ok := jsonObject(raw)
+	if !ok {
+		return false
+	}
+	for _, rawValue := range fields {
+		if _, ok := jsonString(rawValue); !ok {
+			return false
+		}
+	}
+	return true
 }
 
 func parseHeaders(raw json.RawMessage) (map[string]string, *Error) {
