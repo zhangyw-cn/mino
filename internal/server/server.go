@@ -15,6 +15,7 @@ import (
 	"github.com/zhangyw-cn/mino/internal/asset"
 	"github.com/zhangyw-cn/mino/internal/catalog"
 	"github.com/zhangyw-cn/mino/internal/config"
+	"github.com/zhangyw-cn/mino/internal/httpcall"
 	"github.com/zhangyw-cn/mino/internal/prerender"
 	"github.com/zhangyw-cn/mino/internal/ui"
 )
@@ -33,6 +34,7 @@ type Server struct {
 	mu           sync.RWMutex
 	watchEnabled bool
 	allowedHosts map[string]struct{}
+	httpClient   *http.Client
 }
 
 func New(root string, cfgName string, host string, cat *catalog.Catalog, hub *Hub, pre *prerender.Service) *Server {
@@ -40,12 +42,13 @@ func New(root string, cfgName string, host string, cat *catalog.Catalog, hub *Hu
 		hub = NewHub()
 	}
 	s := &Server{
-		root:     root,
-		cfgName:  cfgName,
-		cat:      cat,
-		hub:      hub,
-		pre:      pre,
-		mdViewer: template.Must(template.ParseFS(ui.FS, "viewer_template.html")),
+		root:       root,
+		cfgName:    cfgName,
+		cat:        cat,
+		hub:        hub,
+		pre:        pre,
+		mdViewer:   template.Must(template.ParseFS(ui.FS, "viewer_template.html")),
+		httpClient: httpcall.UpstreamClient(),
 	}
 	s.SetConfiguredHost(host)
 	return s
@@ -100,6 +103,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/dev/llm/settings", s.getLLMSettings)
 	mux.HandleFunc("PUT /api/dev/llm/settings", s.putLLMSettings)
 	mux.HandleFunc("POST /api/dev/llm/chat", s.postLLMChat)
+	mux.HandleFunc("POST /api/dev/http/fetch", s.postHTTPFetch)
 	mux.HandleFunc("GET /api/dev/resource/sdk/llm.js", s.llmSDK)
 	mux.HandleFunc("GET /api/raw/", s.rawHandler)
 	mux.HandleFunc("GET /api/html/", s.htmlHandler)
