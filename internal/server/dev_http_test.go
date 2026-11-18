@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/zhangyw-cn/mino/internal/ui"
 )
 
 func TestDevHTTPFetch(t *testing.T) {
@@ -118,5 +120,36 @@ func TestDevHTTPFetch(t *testing.T) {
 	}
 	if !strings.Contains(logs.String(), "upstream=0") || !strings.Contains(logs.String(), "host=") {
 		t.Fatalf("cancel log %q", logs.String())
+	}
+}
+
+func TestDevHTTPSDK(t *testing.T) {
+	_, ts, _ := newTestServer(t)
+	defer ts.Close()
+
+	res, err := http.Get(ts.URL + "/api/dev/resource/sdk/http.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := io.ReadAll(res.Body)
+	res.Body.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("status %d", res.StatusCode)
+	}
+	if res.Header.Get("Content-Type") != "text/javascript; charset=utf-8" {
+		t.Fatalf("type %q", res.Header.Get("Content-Type"))
+	}
+	if res.Header.Get("Cache-Control") != "no-cache" {
+		t.Fatalf("cache %q", res.Header.Get("Cache-Control"))
+	}
+	want, err := ui.FS.ReadFile("dist/sdk/http.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(body, want) {
+		t.Fatalf("sdk len %d want %d", len(body), len(want))
 	}
 }

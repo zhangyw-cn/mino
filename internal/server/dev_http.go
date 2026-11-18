@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/zhangyw-cn/mino/internal/httpcall"
+	"github.com/zhangyw-cn/mino/internal/ui"
 )
 
 func (s *Server) postHTTPFetch(w http.ResponseWriter, r *http.Request) {
@@ -66,4 +67,15 @@ func writeHTTPCallError(w http.ResponseWriter, apiErr *httpcall.Error) {
 	_ = json.NewEncoder(w).Encode(struct {
 		Error string `json:"error"`
 	}{Error: apiErr.Message})
+}
+
+func (s *Server) httpSDK(w http.ResponseWriter, _ *http.Request) {
+	data, err := ui.FS.ReadFile("dist/sdk/http.js")
+	if err != nil {
+		http.Error(w, "embedded UI unavailable", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	_, _ = w.Write(data)
 }

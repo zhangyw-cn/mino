@@ -104,6 +104,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/dev/llm/settings", s.putLLMSettings)
 	mux.HandleFunc("POST /api/dev/llm/chat", s.postLLMChat)
 	mux.HandleFunc("POST /api/dev/http/fetch", s.postHTTPFetch)
+	mux.HandleFunc("GET /api/dev/resource/sdk/http.js", s.httpSDK)
 	mux.HandleFunc("GET /api/dev/resource/sdk/llm.js", s.llmSDK)
 	mux.HandleFunc("GET /api/raw/", s.rawHandler)
 	mux.HandleFunc("GET /api/html/", s.htmlHandler)
