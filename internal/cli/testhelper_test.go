@@ -7,6 +7,26 @@ import (
 	"github.com/zhangyw-cn/mino/internal/runstate"
 )
 
+// cleanupStop interrupts the background process a test started and waits for
+// the lock to be released. It never fails the test: the test is already over.
+func cleanupStop(t *testing.T, root string) {
+	t.Helper()
+	st, err := runstate.ReadState(root)
+	if err != nil {
+		return
+	}
+	_ = runstate.SignalStop(st.Pid)
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if l, err := runstate.Acquire(root); err == nil {
+			l.Release()
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Logf("background process %d did not stop", st.Pid)
+}
+
 // waitState polls the workspace state until ok is true and fails the test
 // after three seconds.
 func waitState(t *testing.T, root string, ok func(runstate.State) bool) runstate.State {

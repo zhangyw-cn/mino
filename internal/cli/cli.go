@@ -41,7 +41,13 @@ func Main(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		return 0
-	case "start", "stop", "status":
+	case "start":
+		t, err := targetFromRootPort(args[1:])
+		if err != nil {
+			return usageError(stderr, err)
+		}
+		return start(t, stdout, stderr)
+	case "stop", "status":
 		fmt.Fprintf(stderr, "mino: %s is not implemented\n", args[0])
 		return 1
 	default:
