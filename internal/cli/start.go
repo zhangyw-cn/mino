@@ -16,7 +16,9 @@ import (
 // the child reports its URL. When the workspace already has a live process it
 // prints that process's URL instead of starting another one.
 func start(t target, stdout, stderr io.Writer) int {
-	if l, err := runstate.Acquire(t.root); err == nil {
+	if l, err := acquireSettled(t.root); err == nil {
+		// The lock was free, so any state file is a crashed run's leftover.
+		_ = runstate.RemoveState(t.root)
 		l.Release()
 	} else if errors.Is(err, runstate.ErrHeld) {
 		reportRunning(t, stdout)
@@ -80,7 +82,7 @@ func start(t target, stdout, stderr io.Writer) int {
 
 // startFailed decides what a child that exited before reporting a URL means.
 func startFailed(t target, stdout, stderr io.Writer) int {
-	l, err := runstate.Acquire(t.root)
+	l, err := acquireSettled(t.root)
 	if err == nil {
 		// No live process: the child died while starting.
 		l.Release()

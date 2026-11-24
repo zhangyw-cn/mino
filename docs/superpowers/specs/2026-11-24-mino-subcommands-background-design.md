@@ -76,9 +76,9 @@ stopped ./example (pid 12345)
 工作区身份是解析后的绝对路径（`filepath.Abs` 加 `EvalSymlinks`）。同一路径通过符号链接进来算同一个工作区；不同工作区各跑各的。
 
 - `.mino/run/lock` 上放 OS 文件锁：unix 用 `flock(LOCK_EX|LOCK_NB)`，Windows 用 `LockFileEx`。进程活多久就持有多久，进程退出或崩溃由内核释放。因此不需要"pid 还活着吗"的判断，也不会有上次崩溃留下的死锁。
-- `.mino/run/state.json` 内容是 `{pid, url, host, port, started_at}`。只在持锁时写，临时文件加 rename。锁拿不到时，读者的信任建立在这两点上：写它的人还持有锁，且 state 里的 pid 仍然存活；`status` / `stop` / `start` 都会核对 pid，pid 已死或 state 缺失时按"还在启动"处理，不打印旧 URL，也不向旧 pid 发信号。锁拿得到时它要么不存在、要么是上次崩溃的残留，直接覆盖或删掉。
+- `.mino/run/state.json` 内容是 `{pid, url, host, port, started_at}`。只在持锁时写，临时文件加 rename。锁拿不到时，读者的信任建立在这两点上：写它的人还持有锁，且 state 里的 pid 仍然存活；`status` / `stop` / `start` 都会核对 pid，pid 已死或 state 缺失时按"还在启动"处理，不打印旧 URL，也不向旧 pid 发信号。`status` / `stop` 的探测本身会短暂持有这把锁，所以 `start` / `serve` 拿锁失败时会重试几次再判断"已在运行"，避免把微秒级的探测当成常驻进程。锁拿得到时它要么不存在、要么是上次崩溃的残留，直接覆盖或删掉。
 - 加锁顺序在加载配置之前：先锁，再读 `config.toml`，避免两个进程同时写默认配置。
-- 启动步骤：加锁 → 立即写 `state.json`（pid、started_at）→ 读配置 → 扫描 → 监听 → 补写 `url` → 服务。先写 state 是因为在锁已持有、本进程还没写出 state 的那一小段里，磁盘上可能仍是上次崩溃留下的文件；`WriteState` 原子替换它，读者再核对 pid 是否存活（`runstate.ProcessAlive`），就不会把旧 pid 当成当前进程。
+- 启动步骤：加锁 → 立即写 `state.json`（pid、started_at）→ 读配置 → 扫描 → 监听 → 补写 `url` → 服务。先写 state 是因为在锁已持有、本进程还没写出 state 的那一小段里，磁盘上可能仍是上次崩溃留下的文件；`WriteState` 原子替换它，读者再核对 pid 是否存活（`runstate.ProcessAlive`）。这把"把旧 pid 当成当前进程"的窗口缩小到一次 state 替换；如果内核已经把那个 pid 复用给别的进程，存活检查仍会放行，残留风险到那时为止。
 - `start` 会按需创建 `.mino/run/`；`status` / `stop` 不创建，目录不存在就直接当作没在跑。
 
 `.mino/` 本来就在忽略规则里，`run/` 不会进目录树，也不会被 `/apps/`、`/api/raw/` 提供出去。

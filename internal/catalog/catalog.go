@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"context"
 	"io/fs"
 	"os"
 	"path"
@@ -55,11 +56,21 @@ func New(root string, matcher *ignore.Matcher) *Catalog {
 	}
 }
 
+// Scan indexes the workspace without a cancellation source.
 func (c *Catalog) Scan() error {
+	return c.ScanContext(context.Background())
+}
+
+// ScanContext indexes the workspace and stops with ctx.Err() when the context
+// is cancelled: the walk checks the context before every entry.
+func (c *Catalog) ScanContext(ctx context.Context) error {
 	files := make(map[string]struct{})
 	dirs := make(map[string]struct{})
 
 	err := filepath.WalkDir(c.root, func(filePath string, entry fs.DirEntry, walkErr error) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		return c.scanEntry(files, dirs, filePath, entry, walkErr)
 	})
 	if err != nil {

@@ -27,12 +27,12 @@ func serve(ctx context.Context, t target, stdout, stderr io.Writer) error {
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	l, err := runstate.Acquire(t.root)
+	l, err := acquireSettled(t.root)
 	if err != nil {
 		if errors.Is(err, runstate.ErrHeld) {
-			if st, rerr := runstate.ReadState(t.root); rerr == nil && st.URL != "" {
+			if st, ok := liveState(t.root); ok && st.URL != "" {
 				return fmt.Errorf("%s is already running at %s; stop it with: mino stop %s", t.dir, st.URL, t.dir)
-			} else if rerr == nil {
+			} else if ok {
 				return fmt.Errorf("%s is already running (pid %d); stop it with: mino stop %s", t.dir, st.Pid, t.dir)
 			}
 			return fmt.Errorf("%s is already running; stop it with: mino stop %s", t.dir, t.dir)
@@ -66,7 +66,10 @@ func serve(ctx context.Context, t target, stdout, stderr io.Writer) error {
 		return err
 	}
 	cat := catalog.New(t.root, matcher)
-	if err := cat.Scan(); err != nil {
+	if err := cat.ScanContext(ctx); err != nil {
+		if ctx.Err() != nil {
+			return nil
+		}
 		return err
 	}
 	if ctx.Err() != nil {

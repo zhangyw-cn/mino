@@ -182,3 +182,34 @@ func TestStartWaitsForTheUrlWhileAnotherStarts(t *testing.T) {
 		t.Fatalf("stdout = %q, want the booting instance's URL", out.String())
 	}
 }
+
+// A status/stop probe holds the lock for microseconds. start must not mistake
+// that probe for a running server and exit 0 having started nothing.
+func TestStartSurvivesATransientLockProbe(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("background tests use unix signals")
+	}
+	t.Setenv("MINO_TEST_AS_CLI", "1")
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "a.html"), []byte("hi"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	probe, err := runstate.Acquire(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		time.Sleep(15 * time.Millisecond)
+		_ = probe.Release()
+	}()
+
+	var out, errBuf bytes.Buffer
+	if code := Main([]string{"start", root}, &out, &errBuf); code != 0 {
+		t.Fatalf("start = %d, stdout %q, stderr %q", code, out.String(), errBuf.String())
+	}
+	t.Cleanup(func() { cleanupStop(t, root) })
+	st := waitState(t, root, func(s runstate.State) bool { return s.URL != "" })
+	if !strings.Contains(out.String(), st.URL) {
+		t.Fatalf("stdout = %q, want the started instance's URL %q", out.String(), st.URL)
+	}
+}

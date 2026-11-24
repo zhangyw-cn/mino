@@ -6,6 +6,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/zhangyw-cn/mino/internal/runstate"
 )
 
 func TestParseRootPort(t *testing.T) {
@@ -104,4 +107,21 @@ func TestSubcommandHelp(t *testing.T) {
 			t.Errorf("Main(%q) stdout = %q; want the usage text", args, out.String())
 		}
 	}
+}
+
+func TestAcquireSettledWaitsOutAProbe(t *testing.T) {
+	root := t.TempDir()
+	held, err := runstate.Acquire(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		time.Sleep(15 * time.Millisecond)
+		_ = held.Release()
+	}()
+	l, err := acquireSettled(root)
+	if err != nil {
+		t.Fatalf("acquireSettled: %v", err)
+	}
+	_ = l.Release()
 }

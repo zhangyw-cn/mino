@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/zhangyw-cn/mino/internal/runstate"
 )
@@ -171,6 +172,24 @@ func resolveAnyRoot(dir string) (string, error) {
 		return real, nil
 	}
 	return abs, nil
+}
+
+// acquireSettled takes the workspace lock, retrying briefly while another
+// process holds it. status and stop probes hold the lock for microseconds, so
+// one failed attempt does not prove that a server is running.
+func acquireSettled(root string) (*runstate.Lock, error) {
+	var err error
+	for attempt := 0; attempt < 5; attempt++ {
+		var l *runstate.Lock
+		if l, err = runstate.Acquire(root); err == nil {
+			return l, nil
+		}
+		if !errors.Is(err, runstate.ErrHeld) {
+			return nil, err
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	return nil, err
 }
 
 // liveState reads the workspace state for a caller that could not take the
