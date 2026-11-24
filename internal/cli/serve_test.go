@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/zhangyw-cn/mino/internal/runstate"
 )
@@ -53,4 +54,33 @@ func TestServeLifecycle(t *testing.T) {
 		t.Fatalf("lock after shutdown: %v", err)
 	}
 	l.Release()
+}
+
+// A cancelled context must end serve before it starts listening: Ctrl+C during
+// a slow workspace scan should not look ignored.
+func TestServeStopsBeforeListeningWhenCancelled(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "a.html"), []byte("hi"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	var out, errBuf bytes.Buffer
+	done := make(chan error, 1)
+	go func() { done <- serve(ctx, target{dir: root, root: root, port: 0}, &out, &errBuf) }()
+
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("serve: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("serve ignored a cancelled context")
+	}
+	if strings.Contains(out.String(), "http://") {
+		t.Fatalf("stdout = %q, want no URL after cancellation", out.String())
+	}
+	if _, err := runstate.ReadState(root); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("state after cancellation = %v, want removed", err)
+	}
 }

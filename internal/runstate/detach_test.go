@@ -3,6 +3,7 @@
 package runstate
 
 import (
+	"os"
 	"os/exec"
 	"testing"
 	"time"
@@ -29,5 +30,21 @@ func TestSignalStopInterrupts(t *testing.T) {
 	case <-done:
 	case <-time.After(3 * time.Second):
 		t.Fatal("process did not stop")
+	}
+}
+
+func TestProcessAlive(t *testing.T) {
+	if !ProcessAlive(os.Getpid()) {
+		t.Fatal("ProcessAlive(current pid) = false, want true")
+	}
+	cmd := exec.Command("true")
+	if err := cmd.Run(); err != nil {
+		t.Fatal(err)
+	}
+	if ProcessAlive(cmd.Process.Pid) {
+		t.Fatalf("ProcessAlive(dead pid %d) = true, want false", cmd.Process.Pid)
+	}
+	if ProcessAlive(0) || ProcessAlive(-1) {
+		t.Fatal("ProcessAlive(non-positive pid) = true, want false")
 	}
 }

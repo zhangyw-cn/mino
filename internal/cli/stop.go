@@ -22,12 +22,12 @@ func stop(t target, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "mino: %v\n", err)
 			return 1
 		}
-		st, err := runstate.ReadState(t.root)
-		if err != nil {
+		st, ok := liveState(t.root)
+		if !ok || !runstate.ProcessAlive(st.Pid) {
 			fmt.Fprintf(stderr, "mino: cannot read state for %s; stop it manually\n", t.dir)
 			return 1
 		}
-		if err := runstate.SignalStop(st.Pid); err != nil {
+		if err := runstate.SignalStop(st.Pid); err != nil && runstate.ProcessAlive(st.Pid) {
 			fmt.Fprintf(stderr, "mino: %v\n", err)
 			return 1
 		}

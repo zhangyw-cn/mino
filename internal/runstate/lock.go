@@ -22,7 +22,7 @@ type Lock struct {
 // Acquire takes the workspace lock, creating the runtime directory when
 // needed. It reports ErrHeld instead of waiting when another process holds it.
 func Acquire(root string) (*Lock, error) {
-	if err := os.MkdirAll(Dir(root), 0o755); err != nil {
+	if err := os.MkdirAll(Dir(root), 0o700); err != nil {
 		return nil, err
 	}
 	return openLock(LockPath(root), true)
@@ -40,7 +40,7 @@ func openLock(path string, create bool) (*Lock, error) {
 	if create {
 		flags |= os.O_CREATE
 	}
-	f, err := os.OpenFile(path, flags, 0o644)
+	f, err := os.OpenFile(path, flags, 0o600)
 	if err != nil {
 		if !create && errors.Is(err, fs.ErrNotExist) {
 			return nil, ErrNoLock

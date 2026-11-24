@@ -3,12 +3,15 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/zhangyw-cn/mino/internal/runstate"
 )
 
 // target is one workspace invocation: dir as the user typed it (for messages),
@@ -34,7 +37,7 @@ func Main(args []string, stdout, stderr io.Writer) int {
 	case "serve":
 		t, err := targetFromRootPort(args[1:])
 		if err != nil {
-			return usageError(stderr, err)
+			return usageOrError(stdout, stderr, err)
 		}
 		if err := serve(context.Background(), t, stdout, stderr); err != nil {
 			fmt.Fprintf(stderr, "mino: %v\n", err)
@@ -44,19 +47,19 @@ func Main(args []string, stdout, stderr io.Writer) int {
 	case "start":
 		t, err := targetFromRootPort(args[1:])
 		if err != nil {
-			return usageError(stderr, err)
+			return usageOrError(stdout, stderr, err)
 		}
 		return start(t, stdout, stderr)
 	case "stop":
 		t, err := targetFromRoot(args[1:])
 		if err != nil {
-			return usageError(stderr, err)
+			return usageOrError(stdout, stderr, err)
 		}
 		return stop(t, stdout, stderr)
 	case "status":
 		t, err := targetFromRoot(args[1:])
 		if err != nil {
-			return usageError(stderr, err)
+			return usageOrError(stdout, stderr, err)
 		}
 		return status(t, stdout, stderr)
 	default:
@@ -85,6 +88,16 @@ func usageError(stderr io.Writer, err error) int {
 	fmt.Fprintf(stderr, "mino: %v\n\n", err)
 	usage(stderr)
 	return 2
+}
+
+// usageOrError treats `-h` and `--help` after a subcommand as the help text,
+// the way the top-level command does.
+func usageOrError(stdout, stderr io.Writer, err error) int {
+	if errors.Is(err, flag.ErrHelp) {
+		usage(stdout)
+		return 0
+	}
+	return usageError(stderr, err)
 }
 
 // parseRootPort parses `[dir] [--port N]` for serve and start. The directory
@@ -158,6 +171,18 @@ func resolveAnyRoot(dir string) (string, error) {
 		return real, nil
 	}
 	return abs, nil
+}
+
+// liveState reads the workspace state for a caller that could not take the
+// lock. ok is false when the file is missing, unreadable, or names a process
+// that is no longer alive: a crashed run's leftovers are not evidence that the
+// current lock holder has published its own state yet.
+func liveState(root string) (runstate.State, bool) {
+	st, err := runstate.ReadState(root)
+	if err != nil || !runstate.ProcessAlive(st.Pid) {
+		return runstate.State{}, false
+	}
+	return st, true
 }
 
 func targetFromRootPort(args []string) (target, error) {

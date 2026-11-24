@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"os/exec"
 	"testing"
 	"time"
 
@@ -40,4 +41,14 @@ func waitState(t *testing.T, root string, ok func(runstate.State) bool) runstate
 	}
 	t.Fatalf("state for %s not ready after 3s", root)
 	return runstate.State{}
+}
+
+// deadPid returns the pid of a process that has already exited.
+func deadPid(t *testing.T) int {
+	t.Helper()
+	cmd := exec.Command("true")
+	if err := cmd.Run(); err != nil {
+		t.Fatal(err)
+	}
+	return cmd.Process.Pid
 }

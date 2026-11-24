@@ -110,3 +110,32 @@ func TestStatusThroughSymlink(t *testing.T) {
 		t.Fatalf("status via symlink = %d, stdout %q", code, out.String())
 	}
 }
+
+// A lock held by a starting process whose state still names a dead pid must
+// not make status print that pid or make stop signal it.
+func TestStatusAndStopIgnoreDeadState(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses unix signals")
+	}
+	root := t.TempDir()
+	dead := deadPid(t)
+	stale := runstate.State{Pid: dead, URL: "http://127.0.0.1:1/", Port: 1, StartedAt: "2026-11-24T21:30:12+08:00"}
+	if err := runstate.WriteState(root, stale); err != nil {
+		t.Fatal(err)
+	}
+	l, err := runstate.Acquire(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Release()
+
+	var out, errBuf bytes.Buffer
+	if code := Main([]string{"status", root}, &out, &errBuf); code != 0 || !strings.Contains(out.String(), "running (pid unknown)") {
+		t.Fatalf("status = %d, stdout %q; want running (pid unknown)", code, out.String())
+	}
+	out.Reset()
+	errBuf.Reset()
+	if code := Main([]string{"stop", root}, &out, &errBuf); code != 1 || !strings.Contains(errBuf.String(), "cannot read state") {
+		t.Fatalf("stop = %d, stderr %q; want cannot read state", code, errBuf.String())
+	}
+}

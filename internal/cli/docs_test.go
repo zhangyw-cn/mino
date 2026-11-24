@@ -15,7 +15,7 @@ func TestReadmeDocumentsSubcommands(t *testing.T) {
 	text := string(b)
 	for _, want := range []string{
 		"mino serve", "mino start", "mino stop", "mino status",
-		".mino/run/mino.log", "one process per workspace", "--port",
+		".mino/run/mino.log", "one process per workspace", "--port", "no longer accepted",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("README missing %q", want)
@@ -23,6 +23,21 @@ func TestReadmeDocumentsSubcommands(t *testing.T) {
 	}
 	if strings.Contains(text, "mino [dir] [--port N]") {
 		t.Error("README still documents the removed `mino [dir]` form")
+	}
+}
+
+func TestDocsUseTheSubcommandForm(t *testing.T) {
+	for _, path := range []string{
+		filepath.Join("..", "..", "web", "README.md"),
+		filepath.Join("..", "..", "example", "docs", "sample.md"),
+	} {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(b), "cmd/mino serve") {
+			t.Errorf("%s does not use `mino serve`", path)
+		}
 	}
 }
 

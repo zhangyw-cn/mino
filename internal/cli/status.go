@@ -21,8 +21,8 @@ func status(t target, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "mino: %v\n", err)
 			return 1
 		}
-		st, err := runstate.ReadState(t.root)
-		if err != nil {
+		st, ok := liveState(t.root)
+		if !ok {
 			fmt.Fprintln(stdout, "running (pid unknown)")
 			return 0
 		}

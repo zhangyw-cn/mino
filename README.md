@@ -30,7 +30,7 @@ mino status [dir]              # report whether this workspace is running
 mino help
 ```
 
-The directory defaults to the current working directory. `--port` overrides the configured port for the current run; use `0` to select an available port automatically.
+The directory defaults to the current working directory. `--port` overrides the configured port for the current run; use `0` to select an available port automatically. Subcommands are required: the older `mino [dir]` form is no longer accepted.
 
 `mino serve` prints the local URL and runs until interrupted with Ctrl+C. `mino start` starts the same server in the background, prints its URL, and returns to the shell; the process keeps running after that terminal closes, and its output is appended to `.mino/run/mino.log`.
 

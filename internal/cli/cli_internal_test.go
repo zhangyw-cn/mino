@@ -88,3 +88,20 @@ func TestResolveRootResolvesSymlink(t *testing.T) {
 		t.Fatalf("resolveRoot(link) = %q, want %q", got, want)
 	}
 }
+
+func TestSubcommandHelp(t *testing.T) {
+	cases := [][]string{
+		{"serve", "-h"}, {"serve", "--help"},
+		{"start", "--help"}, {"stop", "--help"}, {"status", "-h"},
+	}
+	for _, args := range cases {
+		var out, errBuf bytes.Buffer
+		if code := Main(args, &out, &errBuf); code != 0 {
+			t.Errorf("Main(%q) = %d, stderr %q; want 0", args, code, errBuf.String())
+			continue
+		}
+		if !strings.Contains(out.String(), "usage: mino") {
+			t.Errorf("Main(%q) stdout = %q; want the usage text", args, out.String())
+		}
+	}
+}

@@ -3,8 +3,11 @@
 package runstate
 
 import (
+	"errors"
 	"os"
 	"syscall"
+
+	"golang.org/x/sys/unix"
 )
 
 // PlatformAttr detaches a spawned process from the terminal's session, so it
@@ -21,4 +24,13 @@ func SignalStop(pid int) error {
 		return err
 	}
 	return p.Signal(syscall.SIGINT)
+}
+
+// ProcessAlive reports whether pid names a running process.
+func ProcessAlive(pid int) bool {
+	if pid <= 0 {
+		return false
+	}
+	err := unix.Kill(pid, 0)
+	return err == nil || errors.Is(err, unix.EPERM)
 }

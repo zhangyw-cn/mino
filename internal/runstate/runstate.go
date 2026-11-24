@@ -59,7 +59,7 @@ func ReadState(root string) (State, error) {
 // directory when needed.
 func WriteState(root string, s State) error {
 	dir := Dir(root)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
 	b, err := json.Marshal(s)

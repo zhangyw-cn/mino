@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/zhangyw-cn/mino/internal/runstate"
 )
@@ -98,5 +99,86 @@ func TestStartFailsOnPortInUse(t *testing.T) {
 	}
 	if _, err := runstate.ReadState(root); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("state after a failed start = %v, want removed", err)
+	}
+}
+
+// A lock held by a concurrent starter whose state still shows a dead pid must
+// not make start print that dead URL.
+func TestStartIgnoresDeadState(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("background tests use unix signals")
+	}
+	root := t.TempDir()
+	if err := runstate.WriteState(root, runstate.State{
+		Pid: deadPid(t), URL: "http://127.0.0.1:1/", Port: 1,
+		StartedAt: "2026-11-24T21:30:12+08:00",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	l, err := runstate.Acquire(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Release()
+
+	var out, errBuf bytes.Buffer
+	if code := Main([]string{"start", root}, &out, &errBuf); code != 0 {
+		t.Fatalf("start = %d, stderr %q", code, errBuf.String())
+	}
+	if strings.Contains(out.String(), "http://127.0.0.1:1/") {
+		t.Fatalf("stdout = %q, quoted the dead state's URL", out.String())
+	}
+	if !strings.Contains(out.String(), "already running") {
+		t.Fatalf("stdout = %q, want already running", out.String())
+	}
+}
+
+func TestOpenLogIsPrivate(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("posix permissions")
+	}
+	f, err := openLog(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Mode().Perm() != 0o600 {
+		t.Fatalf("log mode = %v, want 0600", fi.Mode().Perm())
+	}
+}
+
+// A concurrent start that finds the winner still booting must wait for its URL
+// instead of reporting a running workspace with no URL at all.
+func TestStartWaitsForTheUrlWhileAnotherStarts(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("background tests use unix signals")
+	}
+	root := t.TempDir()
+	l, err := runstate.Acquire(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Release()
+	if err := runstate.WriteState(root, runstate.State{Pid: os.Getpid(), StartedAt: "2026-11-24T21:30:12+08:00"}); err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		time.Sleep(100 * time.Millisecond)
+		_ = runstate.WriteState(root, runstate.State{
+			Pid: os.Getpid(), URL: "http://127.0.0.1:9000/", Port: 9000,
+			StartedAt: "2026-11-24T21:30:12+08:00",
+		})
+	}()
+
+	var out, errBuf bytes.Buffer
+	if code := Main([]string{"start", root}, &out, &errBuf); code != 0 {
+		t.Fatalf("start = %d, stderr %q", code, errBuf.String())
+	}
+	if !strings.Contains(out.String(), "http://127.0.0.1:9000/") {
+		t.Fatalf("stdout = %q, want the booting instance's URL", out.String())
 	}
 }

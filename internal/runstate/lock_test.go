@@ -4,6 +4,7 @@ package runstate
 
 import (
 	"errors"
+	"os"
 	"testing"
 )
 
@@ -47,4 +48,25 @@ func TestOpenWhenFree(t *testing.T) {
 		t.Fatalf("Open after release: %v", err)
 	}
 	l2.Release()
+}
+
+func TestRuntimeFilesArePrivate(t *testing.T) {
+	root := t.TempDir()
+	l, err := Acquire(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Release()
+	if fi, err := os.Stat(Dir(root)); err != nil || fi.Mode().Perm() != 0o700 {
+		t.Fatalf("run dir mode = %v, want 0700", fi.Mode().Perm())
+	}
+	if fi, err := os.Stat(LockPath(root)); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("lock mode = %v, want 0600", fi.Mode().Perm())
+	}
+	if err := WriteState(root, State{Pid: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Stat(StatePath(root)); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("state mode = %v, want 0600", fi.Mode().Perm())
+	}
 }

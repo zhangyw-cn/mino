@@ -42,17 +42,23 @@ func serve(ctx context.Context, t target, stdout, stderr io.Writer) error {
 	defer l.Release()
 	defer runstate.RemoveState(t.root)
 
+	// Publish this process as the holder before anything slow runs, so no
+	// reader mistakes a crashed run's file for ours. WriteState replaces it
+	// atomically, which keeps the "lock held, no state" window to one syscall.
+	st := runstate.State{Pid: os.Getpid(), StartedAt: time.Now().Format(time.RFC3339)}
+	if err := runstate.WriteState(t.root, st); err != nil {
+		return err
+	}
+	if ctx.Err() != nil {
+		return nil
+	}
+
 	cfg, err := config.Load(t.root)
 	if err != nil {
 		return err
 	}
 	if t.port >= 0 {
 		cfg.Port = t.port
-	}
-
-	st := runstate.State{Pid: os.Getpid(), StartedAt: time.Now().Format(time.RFC3339)}
-	if err := runstate.WriteState(t.root, st); err != nil {
-		return err
 	}
 
 	matcher, err := ignore.New(cfg.Ignore)
@@ -62,6 +68,9 @@ func serve(ctx context.Context, t target, stdout, stderr io.Writer) error {
 	cat := catalog.New(t.root, matcher)
 	if err := cat.Scan(); err != nil {
 		return err
+	}
+	if ctx.Err() != nil {
+		return nil
 	}
 
 	pre := prerender.NewService(t.root, cat, prerender.NewRegistry(prerender.NewMarkdownRenderer()), 2)

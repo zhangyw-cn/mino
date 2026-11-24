@@ -1,6 +1,6 @@
 # Markdown preview sample
 
-Open this file in Mino (`go run ./cmd/mino ./example`) to exercise GFM, highlight, KaTeX, Mermaid, and HTML sanitization.
+Open this file in Mino (`go run ./cmd/mino serve ./example`) to exercise GFM, highlight, KaTeX, Mermaid, and HTML sanitization.
 
 ## Outline demo
 

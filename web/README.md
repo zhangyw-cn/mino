@@ -38,7 +38,7 @@ Run Mino on that port in another terminal so the proxy works, for example:
 
 ```sh
 # repo root
-go run ./cmd/mino ./example --port 52341
+go run ./cmd/mino serve ./example --port 52341
 ```
 
 Then open the URL Vite prints (typically `http://127.0.0.1:5173/`). Adjust the proxy target in `vite.config.ts` if you use a different `--port`.
