@@ -1,7 +1,7 @@
 # 子命令化：后台启动与单工作区单进程
 
 **Date:** 2026-11-24
-**Status:** Proposed
+**Status:** Approved
 **Scope:** `mino` 的命令行从 `mino [dir] [--port N]` 改为统一子命令。新增后台启动、停止、状态；同一个工作区同时只允许一个 mino 进程。服务本身（扫描、watch、SSE、设置、HTTP 代发、大模型）不变。
 
 ## Problem
