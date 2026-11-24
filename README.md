@@ -23,18 +23,35 @@ Published module installs (`go install github.com/zhangyw-cn/mino/cmd/mino@lates
 ## Usage
 
 ```sh
-mino [dir] [--port N]
+mino serve  [dir] [--port N]   # run in the foreground until Ctrl+C
+mino start  [dir] [--port N]   # run in the background and print the URL
+mino stop   [dir]              # stop this workspace's background process
+mino status [dir]              # report whether this workspace is running
+mino help
 ```
 
-The directory defaults to the current working directory. `--port` overrides the configured port for the current run; use `0` to select an available port automatically. Mino prints the local URL and runs until interrupted with Ctrl+C.
+The directory defaults to the current working directory. `--port` overrides the configured port for the current run; use `0` to select an available port automatically.
+
+`mino serve` prints the local URL and runs until interrupted with Ctrl+C. `mino start` starts the same server in the background, prints its URL, and returns to the shell; the process keeps running after that terminal closes, and its output is appended to `.mino/run/mino.log`.
+
+```sh
+$ mino start ./example
+http://127.0.0.1:52341/
+$ mino status ./example
+running (pid 12345) http://127.0.0.1:52341/ since 2026-11-24T21:30:12+08:00
+$ mino stop ./example
+stopped ./example (pid 12345)
+```
+
+Mino allows one process per workspace. The process that starts first holds `.mino/run/lock`, an OS file lock, and writes `.mino/run/state.json` with its pid and URL. Starting the same workspace again with `mino start` prints that URL and exits 0 instead of starting a second server; `mino serve` on a workspace that is already running reports the URL and exits 1. The OS releases the lock when the process exits, so a crash never leaves the workspace locked. Different workspaces run independently.
 
 Mino does not open a browser for you: copy the printed URL (for example `http://127.0.0.1:52341/`) and open it manually.
 
 ### Try the bundled examples
 
 ```sh
-go run ./cmd/mino ./example
-# or, if already installed: mino ./example
+go run ./cmd/mino serve ./example
+# or, if already installed: mino serve ./example
 ```
 
 The `example/` tree has a few self-contained HTML apps (`hello.html`, `tools/`, `notes/`, `playground/`) plus `docs/sample.md` for browsing, search, and iframe preview. First run creates `example/.mino/` locally; that directory is gitignored.
@@ -73,7 +90,7 @@ The status bar is visible at the bottom. For `.md` files it exposes 标宽 / 较
 
 ### Manual smoke (after UI changes)
 
-With `cd web && npm run build` then `go run ./cmd/mino ./example --port 52341`:
+With `cd web && npm run build` then `go run ./cmd/mino serve ./example --port 52341`:
 
 1. Open `hello.html` from Explorer; iframe shows content.
 2. Ctrl/Cmd+P (with focus in the workbench **and** after focusing inside the preview iframe) opens Quick Open; type `timer`, Enter opens `tools/timer.html`.
