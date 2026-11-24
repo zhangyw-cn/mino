@@ -47,9 +47,18 @@ func Main(args []string, stdout, stderr io.Writer) int {
 			return usageError(stderr, err)
 		}
 		return start(t, stdout, stderr)
-	case "stop", "status":
-		fmt.Fprintf(stderr, "mino: %s is not implemented\n", args[0])
-		return 1
+	case "stop":
+		t, err := targetFromRoot(args[1:])
+		if err != nil {
+			return usageError(stderr, err)
+		}
+		return stop(t, stdout, stderr)
+	case "status":
+		t, err := targetFromRoot(args[1:])
+		if err != nil {
+			return usageError(stderr, err)
+		}
+		return status(t, stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "mino: unknown command %q\n", args[0])
 		usage(stderr)
