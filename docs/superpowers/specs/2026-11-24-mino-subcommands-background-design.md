@@ -98,7 +98,7 @@ stopped ./example (pid 12345)
 ## 停止
 
 1. `stop` 试锁。拿得到 → 没有活进程，报告 not running（`state.json` 有残留就删掉），退出 0。
-2. 拿不到 → 读 `state.json` 的 pid，发 `SIGINT`（unix）或结束进程（Windows）。
+2. 拿不到 → 最多等 2 秒，让持有者写出可用的 `state.json`（正在启动的进程先拿锁、后发布）。等到就发 `SIGINT`（unix）或结束进程（Windows）；等不到就报 `<dir> is still starting; try again`，退出 1，不向任何 pid 发信号。
 3. 每 100 毫秒试一次锁，最多 10 秒。拿到 → 删 `state.json`、释放锁，报告 stopped，退出 0。超时 → 报 pid 并让用户手动 kill，退出 1。
 
 `serve` 和后台进程收到 `SIGINT` / `SIGTERM` 都走现有的 5 秒优雅关闭（`httpSrv.Shutdown`），然后删 `state.json`、释放锁。删 state 排在释放锁之前，避免"锁空着但 state 指向刚死的进程"这种状态被别人读到。
@@ -114,7 +114,7 @@ stopped ./example (pid 12345)
 - `internal/runstate` 里锁与进程控制按平台分文件：`lock_unix.go` / `lock_windows.go`、`detach_unix.go` / `detach_windows.go`，用 `//go:build` 分开。
 - 用 `golang.org/x/sys`（已在 `go.sum` 里，只是从间接依赖变成直接依赖）。unix 侧 `flock`，Windows 侧 `LockFileEx` 和进程结束。
 - Windows 上没有优雅停止，`stop` 直接结束进程；它也不依赖 Ctrl+C。
-- 没有 Windows CI。以 `GOOS=windows go build ./...` 和 `GOOS=darwin go build ./...` 作为编译检查。
+- 没有 Windows CI。编译检查是 `GOOS=darwin go build ./...` 与 `GOOS=windows go build ./internal/runstate/`。Windows 全量构建受 `internal/llm` 既有的 `syscall.O_NOFOLLOW` 影响，本次不修；Windows 上后台相关测试跳过，README 如实说明。
 
 ## 代码落点
 
@@ -132,7 +132,7 @@ stopped ./example (pid 12345)
 
 - `internal/cli` 解析表驱动：各子命令、dir 在 flag 前后、`--port`、未知子命令、多余参数、`help`。
 - `internal/runstate`：`state.json` 的原子写与读；锁互斥（同一进程两个 fd 也互斥）；路径拼接。
-- e2e（`internal/cli`，Linux / macOS）：`TestMain` 认 `MINO_TEST_AS_CLI=1` 时把测试二进制当作 CLI，于是 `start` 复用的 `os.Executable()` 也走同一条路。临时工作区 → `start` 拿到 URL → `GET /api/meta` 通 → 再 `start` 退出 0 且 URL 相同 → `serve` 退出 1 → `stop` → `status` 退出 1 → `.mino/run/` 里没有锁和 state。用 `t.Cleanup` 兜底 stop。
+- e2e（`internal/cli`，Linux / macOS）：`TestMain` 认 `MINO_TEST_AS_CLI=1` 时把测试二进制当作 CLI，于是 `start` 复用的 `os.Executable()` 也走同一条路。临时工作区 → `start` 拿到 URL → `GET /api/meta` 通 → 再 `start` 退出 0 且 URL 相同 → `serve` 退出 1 → `stop` → `status` 退出 1 → `.mino/run/` 里没有 `state.json`（`lock` 文件保留：删掉一把 flock 文件会引入第二个进程）。用 `t.Cleanup` 兜底 stop。
 - 手工：两个终端同时 `mino start ./example`；`kill -9` 后再 `start`（残留 state 被覆盖）；`--port` 指向已占用的端口看失败信息；`status` 在不存在的目录上。
 
 ## 文档

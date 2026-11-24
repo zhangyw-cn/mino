@@ -59,23 +59,45 @@ func start(t target, stdout, stderr io.Writer) int {
 	waitErr := make(chan error, 1)
 	go func() { waitErr <- cmd.Wait() }()
 
+	url, outcome := awaitStart(t.root, cmd.Process.Pid, readyWait, waitErr)
+	switch outcome {
+	case startReady:
+		fmt.Fprintln(stdout, url)
+		return 0
+	case startChildExited:
+		return startFailed(t, stdout, stderr)
+	default:
+		fmt.Fprintf(stderr, "mino: still starting; check with: mino status %q (log: %s)\n", t.dir, runstate.LogPath(t.root))
+		return 1
+	}
+}
+
+// startOutcome is how awaitStart's wait ended.
+type startOutcome int
+
+const (
+	startReady startOutcome = iota
+	startChildExited
+	startTimedOut
+)
+
+// awaitStart waits for the child to publish its URL in the workspace state,
+// for the child to exit, or for the timeout.
+func awaitStart(root string, pid int, timeout time.Duration, exited <-chan error) (string, startOutcome) {
 	ticker := time.NewTicker(50 * time.Millisecond)
 	defer ticker.Stop()
-	timeout := time.NewTimer(10 * time.Second)
-	defer timeout.Stop()
-
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
 	for {
 		select {
 		case <-ticker.C:
-			if st, err := runstate.ReadState(t.root); err == nil && st.Pid == cmd.Process.Pid && st.URL != "" {
-				fmt.Fprintln(stdout, st.URL)
-				return 0
+			if st, err := runstate.ReadState(root); err == nil && st.Pid == pid && st.URL != "" {
+				return st.URL, startReady
 			}
-		case <-waitErr:
-			return startFailed(t, stdout, stderr)
-		case <-timeout.C:
-			fmt.Fprintf(stderr, "mino: still starting; check with: mino status %s (log: %s)\n", t.dir, runstate.LogPath(t.root))
-			return 1
+		case <-exited:
+			return "", startChildExited
+		case <-timer.C:
+			return "", startTimedOut
 		}
 	}
 }
@@ -94,14 +116,14 @@ func startFailed(t target, stdout, stderr io.Writer) int {
 		return 1
 	}
 	// A concurrent start won the lock; wait for its URL.
-	st, ok := waitForURL(t.root, 2*time.Second)
+	st, ok := waitForURL(t.root, publishWait)
 	return reportExistingURL(t, st, ok, stdout)
 }
 
 // reportRunning prints the URL of the process that already serves the
 // workspace, waiting briefly for a process that is still booting to publish it.
 func reportRunning(t target, stdout io.Writer) {
-	st, ok := waitForURL(t.root, 2*time.Second)
+	st, ok := waitForURL(t.root, publishWait)
 	reportExistingURL(t, st, ok, stdout)
 }
 
@@ -113,11 +135,11 @@ func reportExistingURL(t target, st runstate.State, ok bool, stdout io.Writer) i
 		return 0
 	}
 	if st.URL == "" {
-		fmt.Fprintf(stdout, "mino: already running; try: mino status %s\n", t.dir)
+		fmt.Fprintf(stdout, "mino: already running; try: mino status %q\n", t.dir)
 		return 0
 	}
 	msg := fmt.Sprintf("mino: already running at %s", st.URL)
-	if t.port >= 0 && t.port != st.Port {
+	if t.port > 0 && t.port != st.Port {
 		msg += fmt.Sprintf(" (requested --port %d ignored)", t.port)
 	}
 	fmt.Fprintln(stdout, msg)

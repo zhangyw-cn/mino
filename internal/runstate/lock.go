@@ -36,9 +36,11 @@ func Open(root string) (*Lock, error) {
 }
 
 func openLock(path string, create bool) (*Lock, error) {
-	flags := os.O_RDWR
+	// Probing an existing lock needs no write access: flock and LockFileEx
+	// both accept a read-only handle, so status/stop work on read-only mounts.
+	flags := os.O_RDONLY
 	if create {
-		flags |= os.O_CREATE
+		flags = os.O_RDWR | os.O_CREATE
 	}
 	f, err := os.OpenFile(path, flags, 0o600)
 	if err != nil {

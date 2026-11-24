@@ -31,8 +31,8 @@ func TestStartServesInBackground(t *testing.T) {
 	if code := Main([]string{"start", root}, &out, &errBuf); code != 0 {
 		t.Fatalf("start = %d, stderr %q", code, errBuf.String())
 	}
-	st := waitState(t, root, func(s runstate.State) bool { return s.URL != "" })
 	t.Cleanup(func() { cleanupStop(t, root) })
+	st := waitState(t, root, func(s runstate.State) bool { return s.URL != "" })
 	if !strings.Contains(out.String(), st.URL) {
 		t.Fatalf("stdout = %q, want %q", out.String(), st.URL)
 	}
@@ -70,8 +70,8 @@ func TestStartOverwritesStaleState(t *testing.T) {
 	if code := Main([]string{"start", root}, &out, &errBuf); code != 0 {
 		t.Fatalf("start over stale state = %d, stderr %q", code, errBuf.String())
 	}
-	st := waitState(t, root, func(s runstate.State) bool { return s.URL != "" && s.Pid != stale.Pid })
 	t.Cleanup(func() { cleanupStop(t, root) })
+	st := waitState(t, root, func(s runstate.State) bool { return s.URL != "" && s.Pid != stale.Pid })
 	if st.URL == stale.URL {
 		t.Fatalf("state = %+v, want the stale URL replaced", st)
 	}
@@ -211,5 +211,30 @@ func TestStartSurvivesATransientLockProbe(t *testing.T) {
 	st := waitState(t, root, func(s runstate.State) bool { return s.URL != "" })
 	if !strings.Contains(out.String(), st.URL) {
 		t.Fatalf("stdout = %q, want the started instance's URL %q", out.String(), st.URL)
+	}
+}
+
+func TestAwaitStartTimesOut(t *testing.T) {
+	if _, outcome := awaitStart(t.TempDir(), 1, 50*time.Millisecond, nil); outcome != startTimedOut {
+		t.Fatalf("awaitStart outcome = %v, want startTimedOut", outcome)
+	}
+}
+
+func TestAwaitStartReturnsTheChildURL(t *testing.T) {
+	root := t.TempDir()
+	if err := runstate.WriteState(root, runstate.State{Pid: 7, URL: "http://127.0.0.1:9000/"}); err != nil {
+		t.Fatal(err)
+	}
+	url, outcome := awaitStart(root, 7, time.Second, nil)
+	if outcome != startReady || url != "http://127.0.0.1:9000/" {
+		t.Fatalf("awaitStart = %q, %v; want the child URL and startReady", url, outcome)
+	}
+}
+
+func TestAwaitStartReportsChildExit(t *testing.T) {
+	exited := make(chan error, 1)
+	exited <- errors.New("child exited")
+	if _, outcome := awaitStart(t.TempDir(), 7, time.Second, exited); outcome != startChildExited {
+		t.Fatalf("awaitStart outcome = %v, want startChildExited", outcome)
 	}
 }

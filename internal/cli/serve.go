@@ -31,11 +31,11 @@ func serve(ctx context.Context, t target, stdout, stderr io.Writer) error {
 	if err != nil {
 		if errors.Is(err, runstate.ErrHeld) {
 			if st, ok := liveState(t.root); ok && st.URL != "" {
-				return fmt.Errorf("%s is already running at %s; stop it with: mino stop %s", t.dir, st.URL, t.dir)
+				return fmt.Errorf("%s is already running at %s; stop it with: mino stop %q", t.dir, st.URL, t.dir)
 			} else if ok {
-				return fmt.Errorf("%s is already running (pid %d); stop it with: mino stop %s", t.dir, st.Pid, t.dir)
+				return fmt.Errorf("%s is already running (pid %d); stop it with: mino stop %q", t.dir, st.Pid, t.dir)
 			}
-			return fmt.Errorf("%s is already running; stop it with: mino stop %s", t.dir, t.dir)
+			return fmt.Errorf("%s is already running; stop it with: mino stop %q", t.dir, t.dir)
 		}
 		return err
 	}

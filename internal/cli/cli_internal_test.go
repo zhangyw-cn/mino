@@ -25,6 +25,10 @@ func TestParseRootPort(t *testing.T) {
 		{[]string{"--port", "9000"}, ".", 9000, false},
 		{[]string{"./x", "y"}, "", 0, true},
 		{[]string{"--nope"}, "", 0, true},
+		{[]string{"--port", "70000"}, "", 0, true},
+		{[]string{"--port=-5"}, "", 0, true},
+		{[]string{"--port=-1"}, "", 0, true},
+		{[]string{"--port", "65535"}, ".", 65535, false},
 	}
 	for _, c := range cases {
 		dir, port, err := parseRootPort(c.args)
@@ -106,6 +110,11 @@ func TestSubcommandHelp(t *testing.T) {
 		if !strings.Contains(out.String(), "usage: mino") {
 			t.Errorf("Main(%q) stdout = %q; want the usage text", args, out.String())
 		}
+		for _, name := range []string{"serve", "start", "stop", "status", "help"} {
+			if !strings.Contains(out.String(), name) {
+				t.Errorf("Main(%q) usage does not list %q", args, name)
+			}
+		}
 	}
 }
 
@@ -124,4 +133,18 @@ func TestAcquireSettledWaitsOutAProbe(t *testing.T) {
 		t.Fatalf("acquireSettled: %v", err)
 	}
 	_ = l.Release()
+}
+
+func TestBadDirectoryIsARuntimeError(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "nope")
+	var out, errBuf bytes.Buffer
+	if code := Main([]string{"serve", missing}, &out, &errBuf); code != 1 {
+		t.Fatalf("Main(serve missing) = %d, want 1", code)
+	}
+	if !strings.Contains(errBuf.String(), "existing directory") {
+		t.Fatalf("stderr = %q, want the directory error", errBuf.String())
+	}
+	if strings.Contains(errBuf.String(), "usage:") {
+		t.Fatalf("stderr = %q, want no usage dump for a bad directory", errBuf.String())
+	}
 }

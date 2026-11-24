@@ -1,7 +1,7 @@
 package cli
 
 import (
-	"os/exec"
+	"math"
 	"testing"
 	"time"
 
@@ -43,12 +43,9 @@ func waitState(t *testing.T, root string, ok func(runstate.State) bool) runstate
 	return runstate.State{}
 }
 
-// deadPid returns the pid of a process that has already exited.
+// deadPid returns a pid that is not running. It is above the kernel's pid_max,
+// so it cannot be reused while the test runs.
 func deadPid(t *testing.T) int {
 	t.Helper()
-	cmd := exec.Command("true")
-	if err := cmd.Run(); err != nil {
-		t.Fatal(err)
-	}
-	return cmd.Process.Pid
+	return math.MaxInt32
 }

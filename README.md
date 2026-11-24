@@ -20,6 +20,8 @@ go install ./cmd/mino
 
 Published module installs (`go install github.com/zhangyw-cn/mino/cmd/mino@latest`) only include a usable UI when the tagged commit contains those built `internal/ui/dist` assets. Prefer installing from a release tag that includes them, or build from a clone as above.
 
+Mino builds and runs on macOS and Linux. The Windows code paths (lock, detach) exist but are not tested end to end, and the tree does not currently cross-compile for Windows: `internal/llm` uses a unix-only file flag.
+
 ## Usage
 
 ```sh
@@ -44,6 +46,8 @@ stopped ./example (pid 12345)
 ```
 
 Mino allows one process per workspace. The process that starts first holds `.mino/run/lock`, an OS file lock, and writes `.mino/run/state.json` with its pid and URL. Starting the same workspace again with `mino start` prints that URL and exits 0 instead of starting a second server; `mino serve` on a workspace that is already running reports the URL and exits 1. The OS releases the lock when the process exits, so a crash never leaves the workspace locked. Different workspaces run independently.
+
+The lock file stays behind after `stop`: it is never unlinked, because unlinking a lock file that another process could open would let two servers serve one workspace. Removing `.mino/run` while mino runs drops that guarantee, so stop it first.
 
 Mino does not open a browser for you: copy the printed URL (for example `http://127.0.0.1:52341/`) and open it manually.
 

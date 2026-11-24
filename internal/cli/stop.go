@@ -15,6 +15,7 @@ func stop(t target, stdout, stderr io.Writer) int {
 	l, err := runstate.Open(t.root)
 	if err != nil {
 		if errors.Is(err, runstate.ErrNoLock) {
+			_ = runstate.RemoveState(t.root)
 			fmt.Fprintf(stdout, "not running %s\n", t.dir)
 			return 0
 		}
@@ -22,16 +23,16 @@ func stop(t target, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "mino: %v\n", err)
 			return 1
 		}
-		st, ok := liveState(t.root)
-		if !ok || !runstate.ProcessAlive(st.Pid) {
-			fmt.Fprintf(stderr, "mino: cannot read state for %s; stop it manually\n", t.dir)
+		st, ok := waitLiveState(t.root, publishWait)
+		if !ok {
+			fmt.Fprintf(stderr, "mino: %s is still starting; try again\n", t.dir)
 			return 1
 		}
 		if err := runstate.SignalStop(st.Pid); err != nil && runstate.ProcessAlive(st.Pid) {
 			fmt.Fprintf(stderr, "mino: %v\n", err)
 			return 1
 		}
-		deadline := time.Now().Add(10 * time.Second)
+		deadline := time.Now().Add(stopWait)
 		for time.Now().Before(deadline) {
 			l, err := runstate.Open(t.root)
 			if err == nil {

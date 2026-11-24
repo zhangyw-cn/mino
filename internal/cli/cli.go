@@ -7,12 +7,24 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/zhangyw-cn/mino/internal/runstate"
+)
+
+// Waits are package variables so tests can shorten them.
+var (
+	// publishWait is how long a reader waits for a starting process to
+	// publish its state.
+	publishWait = 2 * time.Second
+	// readyWait is how long start waits for its child to report a URL.
+	readyWait = 10 * time.Second
+	// stopWait is how long stop waits for its target to release the lock.
+	stopWait = 10 * time.Second
 )
 
 // target is one workspace invocation: dir as the user typed it (for messages),
@@ -36,38 +48,76 @@ func Main(args []string, stdout, stderr io.Writer) int {
 		usage(stdout)
 		return 0
 	case "serve":
-		t, err := targetFromRootPort(args[1:])
-		if err != nil {
-			return usageOrError(stdout, stderr, err)
-		}
-		if err := serve(context.Background(), t, stdout, stderr); err != nil {
-			fmt.Fprintf(stderr, "mino: %v\n", err)
-			return 1
-		}
-		return 0
+		return runServe(args[1:], stdout, stderr)
 	case "start":
-		t, err := targetFromRootPort(args[1:])
-		if err != nil {
-			return usageOrError(stdout, stderr, err)
-		}
-		return start(t, stdout, stderr)
+		return runStart(args[1:], stdout, stderr)
 	case "stop":
-		t, err := targetFromRoot(args[1:])
-		if err != nil {
-			return usageOrError(stdout, stderr, err)
-		}
-		return stop(t, stdout, stderr)
+		return runStop(args[1:], stdout, stderr)
 	case "status":
-		t, err := targetFromRoot(args[1:])
-		if err != nil {
-			return usageOrError(stdout, stderr, err)
-		}
-		return status(t, stdout, stderr)
+		return runStatus(args[1:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "mino: unknown command %q\n", args[0])
 		usage(stderr)
 		return 2
 	}
+}
+
+// runtimeError reports a failure that is not a usage error (a bad directory,
+// for example) as one line with exit 1.
+func runtimeError(stderr io.Writer, err error) int {
+	fmt.Fprintf(stderr, "mino: %v\n", err)
+	return 1
+}
+
+func runServe(args []string, stdout, stderr io.Writer) int {
+	dir, port, err := parseRootPort(args)
+	if err != nil {
+		return usageOrError(stdout, stderr, err)
+	}
+	t, err := targetFromRootPort(dir, port)
+	if err != nil {
+		return runtimeError(stderr, err)
+	}
+	if err := serve(context.Background(), t, stdout, stderr); err != nil {
+		return runtimeError(stderr, err)
+	}
+	return 0
+}
+
+func runStart(args []string, stdout, stderr io.Writer) int {
+	dir, port, err := parseRootPort(args)
+	if err != nil {
+		return usageOrError(stdout, stderr, err)
+	}
+	t, err := targetFromRootPort(dir, port)
+	if err != nil {
+		return runtimeError(stderr, err)
+	}
+	return start(t, stdout, stderr)
+}
+
+func runStop(args []string, stdout, stderr io.Writer) int {
+	dir, err := parseRoot(args)
+	if err != nil {
+		return usageOrError(stdout, stderr, err)
+	}
+	t, err := targetFromRoot(dir)
+	if err != nil {
+		return runtimeError(stderr, err)
+	}
+	return stop(t, stdout, stderr)
+}
+
+func runStatus(args []string, stdout, stderr io.Writer) int {
+	dir, err := parseRoot(args)
+	if err != nil {
+		return usageOrError(stdout, stderr, err)
+	}
+	t, err := targetFromRoot(dir)
+	if err != nil {
+		return runtimeError(stderr, err)
+	}
+	return status(t, stdout, stderr)
 }
 
 func usage(w io.Writer) {
@@ -116,6 +166,11 @@ func parseRootPort(args []string) (string, int, error) {
 	if err := fs.Parse(args); err != nil {
 		return "", 0, err
 	}
+	given := false
+	fs.Visit(func(*flag.Flag) { given = true })
+	if given && (*port < 0 || *port > 65535) {
+		return "", 0, fmt.Errorf("port must be 0 to 65535")
+	}
 	if dir == "" {
 		if fs.NArg() > 1 {
 			return "", 0, fmt.Errorf("unexpected argument %q", fs.Arg(1))
@@ -155,7 +210,13 @@ func resolveRoot(dir string) (string, error) {
 		return "", err
 	}
 	info, err := os.Stat(abs)
-	if err != nil || !info.IsDir() {
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return "", fmt.Errorf("root must be an existing directory: %s", abs)
+		}
+		return "", fmt.Errorf("root %s: %w", abs, err)
+	}
+	if !info.IsDir() {
 		return "", fmt.Errorf("root must be an existing directory: %s", abs)
 	}
 	return filepath.EvalSymlinks(abs)
@@ -192,6 +253,22 @@ func acquireSettled(root string) (*runstate.Lock, error) {
 	return nil, err
 }
 
+// waitLiveState waits up to within for a state whose pid is alive. A starting
+// process holds the lock before it publishes, so stop waits briefly instead of
+// reporting the workspace as unreadable.
+func waitLiveState(root string, within time.Duration) (runstate.State, bool) {
+	deadline := time.Now().Add(within)
+	for {
+		if st, ok := liveState(root); ok {
+			return st, true
+		}
+		if time.Now().After(deadline) {
+			return runstate.State{}, false
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
 // liveState reads the workspace state for a caller that could not take the
 // lock. ok is false when the file is missing, unreadable, or names a process
 // that is no longer alive: a crashed run's leftovers are not evidence that the
@@ -204,11 +281,7 @@ func liveState(root string) (runstate.State, bool) {
 	return st, true
 }
 
-func targetFromRootPort(args []string) (target, error) {
-	dir, port, err := parseRootPort(args)
-	if err != nil {
-		return target{}, err
-	}
+func targetFromRootPort(dir string, port int) (target, error) {
 	root, err := resolveRoot(dir)
 	if err != nil {
 		return target{}, err
@@ -216,11 +289,7 @@ func targetFromRootPort(args []string) (target, error) {
 	return target{dir: dir, root: root, port: port}, nil
 }
 
-func targetFromRoot(args []string) (target, error) {
-	dir, err := parseRoot(args)
-	if err != nil {
-		return target{}, err
-	}
+func targetFromRoot(dir string) (target, error) {
 	root, err := resolveAnyRoot(dir)
 	if err != nil {
 		return target{}, err

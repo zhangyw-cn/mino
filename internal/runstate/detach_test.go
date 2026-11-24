@@ -3,6 +3,7 @@
 package runstate
 
 import (
+	"math"
 	"os"
 	"os/exec"
 	"testing"
@@ -37,12 +38,8 @@ func TestProcessAlive(t *testing.T) {
 	if !ProcessAlive(os.Getpid()) {
 		t.Fatal("ProcessAlive(current pid) = false, want true")
 	}
-	cmd := exec.Command("true")
-	if err := cmd.Run(); err != nil {
-		t.Fatal(err)
-	}
-	if ProcessAlive(cmd.Process.Pid) {
-		t.Fatalf("ProcessAlive(dead pid %d) = true, want false", cmd.Process.Pid)
+	if ProcessAlive(math.MaxInt32) {
+		t.Fatalf("ProcessAlive(%d) = true, want false", math.MaxInt32)
 	}
 	if ProcessAlive(0) || ProcessAlive(-1) {
 		t.Fatal("ProcessAlive(non-positive pid) = true, want false")
