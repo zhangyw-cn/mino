@@ -867,3 +867,118 @@ func TestConfigPatchAndErrors(t *testing.T) {
 		t.Fatalf("unreadable file changed: %s", body)
 	}
 }
+
+// These three names are the frontend's only entry point. The struct tags are
+// spelled out here so a wrong tag cannot hide behind config.Config's own tags.
+func TestConfigGetReturnsFulltextFields(t *testing.T) {
+	_, ts, root := newTestServer(t)
+	defer ts.Close()
+
+	type fulltextBody struct {
+		FulltextIndex         bool  `json:"fulltextIndex"`
+		FulltextMaxFileBytes  int64 `json:"fulltextMaxFileBytes"`
+		FulltextMaxTotalBytes int64 `json:"fulltextMaxTotalBytes"`
+	}
+	get := func() fulltextBody {
+		t.Helper()
+		res, err := http.Get(ts.URL + "/api/config")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		var body fulltextBody
+		if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		if res.StatusCode != http.StatusOK {
+			t.Fatal(res.Status)
+		}
+		return body
+	}
+
+	body := get()
+	if body.FulltextIndex {
+		t.Fatal("fulltextIndex must default to false")
+	}
+	if body.FulltextMaxFileBytes != 4194304 {
+		t.Fatalf("fulltextMaxFileBytes = %d, want 4194304", body.FulltextMaxFileBytes)
+	}
+	if body.FulltextMaxTotalBytes != 209715200 {
+		t.Fatalf("fulltextMaxTotalBytes = %d, want 209715200", body.FulltextMaxTotalBytes)
+	}
+
+	// A false value alone cannot prove the field was decoded at all, so pin a
+	// non-default true and non-default limits as well.
+	dir := filepath.Join(root, ".mino")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	content := "name = \"demo\"\nport = 7529\nhost = \"127.0.0.1\"\n" +
+		"fulltext_index = true\nfulltext_max_file_bytes = 131072\nfulltext_max_total_bytes = 2097152\n"
+	if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	body = get()
+	if !body.FulltextIndex || body.FulltextMaxFileBytes != 131072 || body.FulltextMaxTotalBytes != 2097152 {
+		t.Fatalf("fulltext fields: %+v", body)
+	}
+}
+
+func TestConfigPatchFulltextFields(t *testing.T) {
+	_, ts, _ := newTestServer(t)
+	defer ts.Close()
+
+	req, err := http.NewRequest(http.MethodPatch, ts.URL+"/api/config", strings.NewReader(`{"fulltextIndex":true,"fulltextMaxFileBytes":131072,"fulltextMaxTotalBytes":2097152}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var body struct {
+		FulltextIndex         bool  `json:"fulltextIndex"`
+		FulltextMaxFileBytes  int64 `json:"fulltextMaxFileBytes"`
+		FulltextMaxTotalBytes int64 `json:"fulltextMaxTotalBytes"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("status %d", res.StatusCode)
+	}
+	if !body.FulltextIndex || body.FulltextMaxFileBytes != 131072 || body.FulltextMaxTotalBytes != 2097152 {
+		t.Fatalf("patched fulltext: %+v", body)
+	}
+}
+
+func TestConfigPatchRejectsOutOfRangeFulltext(t *testing.T) {
+	_, ts, _ := newTestServer(t)
+	defer ts.Close()
+
+	req, err := http.NewRequest(http.MethodPatch, ts.URL+"/api/config", strings.NewReader(`{"fulltextMaxFileBytes":1024}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var failure struct {
+		Error string `json:"error"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&failure); err != nil {
+		t.Fatal(err)
+	}
+	if res.StatusCode != http.StatusBadRequest {
+		t.Fatalf("status %d, want 400", res.StatusCode)
+	}
+	if !strings.Contains(failure.Error, "65536") {
+		t.Fatalf("error = %q, want it to mention 65536", failure.Error)
+	}
+}

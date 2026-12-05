@@ -391,3 +391,67 @@ func TestFulltextOnlyPatchIsNotAnEmptyPatch(t *testing.T) {
 		t.Fatalf("fulltext-only patch rejected: %v", err)
 	}
 }
+
+// A config written before the fulltext keys existed decodes them as zero. The
+// zero values are out of range, so load has to fall back to the defaults or
+// every old workspace would silently get a 0-byte index cap.
+func TestLoadFallsBackForLegacyConfig(t *testing.T) {
+	legacy := "name = \"demo\"\nport = 7529\nhost = \"127.0.0.1\"\nignore = [\"tmp/**\"]\n"
+	root := writeConfig(t, legacy)
+	path := filepath.Join(root, ".mino", "config.toml")
+
+	cfg, err := config.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.FulltextIndex {
+		t.Fatal("fulltext_index must stay false without the key")
+	}
+	if cfg.FulltextMaxFileBytes != config.DefaultFulltextMaxFileBytes {
+		t.Fatalf("max file bytes = %d, want %d", cfg.FulltextMaxFileBytes, config.DefaultFulltextMaxFileBytes)
+	}
+	if cfg.FulltextMaxTotalBytes != config.DefaultFulltextMaxTotalBytes {
+		t.Fatalf("max total bytes = %d, want %d", cfg.FulltextMaxTotalBytes, config.DefaultFulltextMaxTotalBytes)
+	}
+
+	// load corrects in memory but must not rewrite the file.
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != legacy {
+		t.Fatalf("Load rewrote a legacy config:\n%s", after)
+	}
+	if strings.Contains(string(after), "fulltext_") {
+		t.Fatalf("Load added fulltext keys to the file:\n%s", after)
+	}
+}
+
+func TestLoadFallsBackForOutOfRangeFulltextValues(t *testing.T) {
+	original := "name = \"demo\"\nport = 7529\nhost = \"127.0.0.1\"\n" +
+		"fulltext_index = true\nfulltext_max_file_bytes = 5\nfulltext_max_total_bytes = 999999999999\n"
+	root := writeConfig(t, original)
+	path := filepath.Join(root, ".mino", "config.toml")
+
+	cfg, err := config.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.FulltextIndex {
+		t.Fatal("fulltext_index = true must survive a bad byte limit")
+	}
+	if cfg.FulltextMaxFileBytes != config.DefaultFulltextMaxFileBytes {
+		t.Fatalf("max file bytes = %d, want %d", cfg.FulltextMaxFileBytes, config.DefaultFulltextMaxFileBytes)
+	}
+	if cfg.FulltextMaxTotalBytes != config.DefaultFulltextMaxTotalBytes {
+		t.Fatalf("max total bytes = %d, want %d", cfg.FulltextMaxTotalBytes, config.DefaultFulltextMaxTotalBytes)
+	}
+
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != original {
+		t.Fatalf("Load rewrote an out-of-range config:\n%s", after)
+	}
+}
