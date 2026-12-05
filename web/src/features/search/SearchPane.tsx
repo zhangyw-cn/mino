@@ -1,0 +1,208 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Icon, fileIconName } from "../../components/Icon";
+import { fetchFulltext } from "../../lib/api";
+import {
+  formatResultSummary,
+  splitRanges,
+  type FulltextResponse,
+  type SearchFileResult,
+} from "../../lib/fulltext";
+
+const DEBOUNCE_MS = 250;
+
+export function isSearchHotkey(event: KeyboardEvent | React.KeyboardEvent) {
+  if (!(event.ctrlKey || event.metaKey) || event.altKey || !event.shiftKey) return false;
+  return event.key.toLowerCase() === "f";
+}
+
+export type SearchPaneProps = {
+  enabled: boolean;
+  onEnable: () => void;
+  onOpenPath: (path: string) => void;
+  focusToken: number;
+  query: string;
+  onQueryChange: (next: string) => void;
+};
+
+function SnippetLine({ text, ranges }: { text: string; ranges: [number, number][] }) {
+  return (
+    <>
+      {splitRanges(text, ranges).map((segment, index) =>
+        segment.hit ? (
+          <mark key={index} className="rounded-sm bg-match text-inherit">
+            {segment.text}
+          </mark>
+        ) : (
+          <span key={index}>{segment.text}</span>
+        ),
+      )}
+    </>
+  );
+}
+
+function FileRow({
+  file,
+  expanded,
+  onToggle,
+  onOpen,
+}: {
+  file: SearchFileResult;
+  expanded: boolean;
+  onToggle: () => void;
+  onOpen: () => void;
+}) {
+  return (
+    <li>
+      <button
+        type="button"
+        aria-expanded={expanded}
+        title={file.path}
+        className="mino-list-row flex h-row-lg w-full items-center gap-2 px-2 text-left text-body text-fg"
+        onClick={onToggle}
+      >
+        <Icon name={fileIconName(file.path)} size={16} />
+        <span className="min-w-0 truncate">{file.path}</span>
+        {file.truncated ? (
+          <span className="shrink-0 text-caption text-muted">· 仅索引了一部分</span>
+        ) : null}
+        <span className="ml-auto shrink-0 text-caption text-muted">{file.matches}</span>
+      </button>
+      {expanded ? (
+        <ul>
+          {file.snippets.map((snippet, index) => (
+            <li key={index}>
+              <button
+                type="button"
+                title={snippet.text}
+                className="mino-list-row flex h-row w-full items-center truncate py-0 pl-8 pr-2 text-left text-ui text-muted"
+                onClick={onOpen}
+              >
+                <span className="truncate">
+                  <SnippetLine text={snippet.text} ranges={snippet.ranges} />
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </li>
+  );
+}
+
+export function SearchPane({
+  enabled,
+  onEnable,
+  onOpenPath,
+  focusToken,
+  query,
+  onQueryChange,
+}: SearchPaneProps) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const requestId = useRef(0);
+  const [response, setResponse] = useState<FulltextResponse | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
+
+  const run = useCallback((value: string) => {
+    const id = ++requestId.current;
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    fetchFulltext(value, controller.signal)
+      .then((next) => {
+        if (requestId.current !== id) return;
+        setResponse(next);
+        setFailed(false);
+      })
+      .catch((error) => {
+        if (controller.signal.aborted || requestId.current !== id) return;
+        console.error("Full-text search failed", error);
+        setFailed(true);
+      });
+  }, []);
+
+  useEffect(() => {
+    if (!enabled) return;
+    const handle = setTimeout(() => run(query), DEBOUNCE_MS);
+    return () => clearTimeout(handle);
+  }, [enabled, query, run]);
+
+  useEffect(() => {
+    if (!enabled) return;
+    inputRef.current?.focus();
+    inputRef.current?.select();
+  }, [enabled, focusToken]);
+
+  useEffect(() => {
+    return () => abortRef.current?.abort();
+  }, []);
+
+  if (!enabled) {
+    return (
+      <div className="flex flex-1 flex-col items-start gap-2 p-4 text-body text-fg" tabIndex={-1}>
+        <h2 className="text-body font-semibold text-fg">全文索引未开启</h2>
+        <p className="text-ui text-muted">
+          开启后，Mino 会在后台为工作区里的 HTML 与 Markdown 建立索引，供这里按内容搜索。
+        </p>
+        <button
+          type="button"
+          className="mino-chrome-button h-settings rounded-control border border-line px-2.5 text-ui"
+          onClick={onEnable}
+        >
+          在设置里开启
+        </button>
+      </div>
+    );
+  }
+
+  const status = failed ? "搜索失败，请重试" : response ? formatResultSummary(response, query) : "";
+
+  const toggle = (path: string) => {
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return next;
+    });
+  };
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex h-settings shrink-0 items-center gap-1.5 px-2">
+        <Icon name="search" size={14} className="text-muted" />
+        <input
+          ref={inputRef}
+          type="search"
+          role="searchbox"
+          aria-label="搜索内容"
+          placeholder="在工作区里搜索"
+          autoComplete="off"
+          className="min-w-0 flex-1 bg-transparent text-body text-fg outline-none placeholder:text-muted"
+          value={query}
+          onChange={(event) => onQueryChange(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              run(query);
+            }
+          }}
+        />
+      </div>
+      <div className="flex h-header shrink-0 items-center px-2 text-caption text-muted">
+        {status}
+      </div>
+      <ul className="min-h-0 flex-1 overflow-y-auto pb-4" aria-label="搜索结果">
+        {(response?.results ?? []).map((file) => (
+          <FileRow
+            key={file.path}
+            file={file}
+            expanded={!collapsed.has(file.path)}
+            onToggle={() => toggle(file.path)}
+            onOpen={() => onOpenPath(file.path)}
+          />
+        ))}
+      </ul>
+    </div>
+  );
+}
