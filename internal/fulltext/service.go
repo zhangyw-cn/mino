@@ -38,6 +38,13 @@ type Result struct {
 	Files    []FileResult `json:"results"`
 }
 
+// relLock is one document's serialization point. The refcount lets the map
+// shrink again, so a workspace with many paths does not leak a mutex per path.
+type relLock struct {
+	mu   sync.Mutex
+	refs int
+}
+
 // Service decides when documents are (re)built and exposes the current state.
 type Service struct {
 	root  string
@@ -50,6 +57,12 @@ type Service struct {
 	// (a documented sync.WaitGroup misuse), and the disable's shard Clear can
 	// wipe the shards the re-enabled index just wrote.
 	ctl sync.Mutex
+
+	// relLocks serializes the "is it still in the catalog?" check with the store
+	// step, so a removal cannot be undone by a rebuild that started earlier.
+	// lockRel must never be taken while holding s.mu; see lockRel.
+	locksMu  sync.Mutex
+	relLocks map[string]*relLock
 
 	mu       sync.Mutex
 	cond     *sync.Cond
@@ -67,24 +80,57 @@ type Service struct {
 	running map[string]struct{}
 	rerun   map[string]struct{}
 	total   int
-	stopped bool
-	closed  bool
-	wg      sync.WaitGroup
+	// building reports that work is still outstanding. It is deliberately not
+	// "indexed < total": a document rejected by the total cap, or one prerender
+	// cannot render, would pin it on forever.
+	building bool
+	warmDone bool
+	stopped  bool
+	closed   bool
+	wg       sync.WaitGroup
 }
 
 func NewService(root string, cat *catalog.Catalog, pre *prerender.Service) *Service {
 	s := &Service{
-		root:    root,
-		cat:     cat,
-		pre:     pre,
-		store:   NewShardStore(root),
-		pending: make(map[string]struct{}),
-		queued:  make(map[string]struct{}),
-		running: make(map[string]struct{}),
-		rerun:   make(map[string]struct{}),
+		root:     root,
+		cat:      cat,
+		pre:      pre,
+		store:    NewShardStore(root),
+		pending:  make(map[string]struct{}),
+		queued:   make(map[string]struct{}),
+		running:  make(map[string]struct{}),
+		rerun:    make(map[string]struct{}),
+		relLocks: make(map[string]*relLock),
 	}
 	s.cond = sync.NewCond(&s.mu)
 	return s
+}
+
+// lockRel acquires the per-rel mutex and returns its release func. It mirrors
+// prerender's helper so the two services serialize a path the same way.
+//
+// The rel mutex is always the outermost one: s.mu is only ever taken inside a
+// rel lock, never around it, which is what keeps the two from deadlocking.
+func (s *Service) lockRel(rel string) func() {
+	s.locksMu.Lock()
+	l := s.relLocks[rel]
+	if l == nil {
+		l = &relLock{}
+		s.relLocks[rel] = l
+	}
+	l.refs++
+	s.locksMu.Unlock()
+
+	l.mu.Lock()
+	return func() {
+		l.mu.Unlock()
+		s.locksMu.Lock()
+		l.refs--
+		if l.refs == 0 {
+			delete(s.relLocks, rel)
+		}
+		s.locksMu.Unlock()
+	}
 }
 
 func normalize(next Settings) Settings {
@@ -156,6 +202,8 @@ func (s *Service) startLocked(next Settings) {
 	s.running = make(map[string]struct{})
 	s.rerun = make(map[string]struct{})
 	s.total = total
+	s.building = true
+	s.warmDone = false
 	for i := 0; i < workerCount; i++ {
 		s.wg.Add(1)
 		go s.worker()
@@ -185,6 +233,8 @@ func (s *Service) stopLocked() {
 	s.stopped = true
 	s.index = nil
 	s.total = 0
+	s.building = false
+	s.warmDone = false
 	s.cond.Broadcast()
 	s.mu.Unlock()
 
@@ -225,6 +275,11 @@ func (s *Service) warm() {
 	enabled := s.settings.Enabled
 	s.mu.Unlock()
 	if index == nil || !enabled {
+		// Nothing to warm for this generation, so warm is done by definition.
+		s.mu.Lock()
+		s.warmDone = true
+		s.mu.Unlock()
+		s.markIdle()
 		return
 	}
 
@@ -259,6 +314,22 @@ func (s *Service) warm() {
 		}
 		s.enqueue(rel)
 	}
+
+	s.mu.Lock()
+	s.warmDone = true
+	s.mu.Unlock()
+	s.markIdle()
+}
+
+// markIdle clears Building once no work is outstanding. Callers invoke it after
+// finishing a unit of work; it is cheap and idempotent, so calling it while
+// work remains is harmless.
+func (s *Service) markIdle() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.queue) == 0 && len(s.running) == 0 && len(s.rerun) == 0 && len(s.pending) == 0 && s.warmDone {
+		s.building = false
+	}
 }
 
 func (s *Service) isFresh(sh Shard) bool {
@@ -272,9 +343,16 @@ func (s *Service) isFresh(sh Shard) bool {
 	return true
 }
 
-// sourceSHA hashes the bytes that would be indexed, so a document whose tail
-// sits beyond MaxFileBytes still compares equal after an unrelated edit there.
+// sourceSHA returns the freshness fingerprint a shard is verified against.
+//
+// Markdown is hashed in full, because its stored SHA comes from hashSource, so
+// the restart check must compute the same value. HTML is fingerprinted over the
+// bytes that were indexed: the cap is the document's own limit there, so only
+// the text inside it can change the index.
 func (s *Service) sourceSHA(rel string) (string, error) {
+	if catalog.IsMarkdown(rel) {
+		return s.hashSource(rel)
+	}
 	data, _, err := s.readSource(rel)
 	if err != nil {
 		return "", err
@@ -283,6 +361,8 @@ func (s *Service) sourceSHA(rel string) (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
+// HandleEvents applies a watcher batch. Removals land synchronously; edits are
+// debounced.
 func (s *Service) HandleEvents(evs []catalog.Event) {
 	s.mu.Lock()
 	if s.closed || s.index == nil || !s.settings.Enabled {
@@ -291,14 +371,27 @@ func (s *Service) HandleEvents(evs []catalog.Event) {
 	}
 	var removes []string
 	dirty := false
+	// Only an add or a remove can change how many indexable paths exist, so
+	// only then is recounting the catalog worth its cost: Paths() sorts the
+	// whole catalog while holding its read lock, which blocks the watcher.
+	recount := false
 	for _, ev := range evs {
 		switch ev.Kind {
 		case catalog.EventRemoved:
 			removes = append(removes, ev.Path)
+			if isIndexable(ev.Path) {
+				recount = true
+			}
 		case catalog.EventAdded, catalog.EventChanged:
 			if isIndexable(ev.Path) {
 				s.pending[ev.Path] = struct{}{}
 				dirty = true
+				// A queued edit is outstanding work even though it is still
+				// waiting behind the debounce.
+				s.building = true
+				if ev.Kind == catalog.EventAdded {
+					recount = true
+				}
 			}
 		}
 	}
@@ -307,10 +400,10 @@ func (s *Service) HandleEvents(evs []catalog.Event) {
 	for _, rel := range removes {
 		s.drop(rel)
 	}
-	// The watcher updates the catalog before delivering the batch, so Total is
-	// recomputed here: without it a deleted or added document would leave
-	// Building stuck on (or off) forever.
-	if len(evs) > 0 {
+	// The watcher updates the catalog before delivering the batch, so the
+	// recount sees the new state: without it a deleted or added document would
+	// leave Total stale forever.
+	if recount {
 		s.refreshTotal()
 	}
 	if dirty {
@@ -330,7 +423,15 @@ func (s *Service) refreshTotal() {
 
 // drop applies a removal synchronously: the entry and its shard are gone before
 // HandleEvents returns, never deferred behind the debounce.
+//
+// The per-rel lock is what makes a removal win against a rebuild that is already
+// in flight: rebuild holds the same lock across its catalog re-check and its
+// store step, so either the removal lands first (and the rebuild's check fails)
+// or the rebuild lands first (and this removal deletes what it wrote).
 func (s *Service) drop(rel string) {
+	unlock := s.lockRel(rel)
+	defer unlock()
+
 	s.mu.Lock()
 	index := s.index
 	s.mu.Unlock()
@@ -362,16 +463,26 @@ func (s *Service) flush() {
 	}
 	pending := s.pending
 	s.pending = make(map[string]struct{})
+	// The batch is moved into the queue under the lock flush already holds: if
+	// the pending set were emptied and the lock released first, a worker could
+	// finish its last job and see no outstanding work while these paths still
+	// waited to be queued.
+	for rel := range pending {
+		s.enqueueLocked(rel)
+	}
 	s.mu.Unlock()
 
-	for rel := range pending {
-		s.enqueue(rel)
-	}
+	s.markIdle()
 }
 
 func (s *Service) enqueue(rel string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.enqueueLocked(rel)
+}
+
+// enqueueLocked queues rel for a rebuild. The caller holds s.mu.
+func (s *Service) enqueueLocked(rel string) {
 	if s.closed || s.index == nil || s.stopped {
 		return
 	}
@@ -380,6 +491,7 @@ func (s *Service) enqueue(rel string) {
 	// could finish out of order and leave the older text indexed.
 	if _, active := s.running[rel]; active {
 		s.rerun[rel] = struct{}{}
+		s.building = true
 		return
 	}
 	if _, dup := s.queued[rel]; dup {
@@ -387,6 +499,7 @@ func (s *Service) enqueue(rel string) {
 	}
 	s.queued[rel] = struct{}{}
 	s.queue = append(s.queue, rel)
+	s.building = true
 	s.cond.Signal()
 }
 
@@ -422,12 +535,20 @@ func (s *Service) worker() {
 			}
 		}
 		s.mu.Unlock()
+
+		// Building means "work outstanding", so it is recomputed after the
+		// bookkeeping above rather than from Indexed < Total.
+		s.markIdle()
 	}
 }
 
 func (s *Service) rebuild(rel string) {
 	// A job can sit in the queue while the file is deleted; drop it instead of
 	// reading a path that no longer exists.
+	index := s.indexPtr()
+	if index == nil {
+		return
+	}
 	if !s.cat.Has(rel) {
 		s.drop(rel)
 		return
@@ -443,22 +564,26 @@ func (s *Service) rebuild(rel string) {
 		sum := sha256.Sum256(data)
 		// The file may have been removed while it was being read; a removal
 		// must win, so never store an entry for a path the catalog dropped.
+		// store1 re-checks under the per-rel lock, which is what actually makes
+		// this safe; the check here only avoids the wasted store.
 		if !s.cat.Has(rel) {
 			s.drop(rel)
 			return
 		}
-		s.store1(rel, hex.EncodeToString(sum[:]), "", truncated, Extract(data))
+		s.store1(index, rel, hex.EncodeToString(sum[:]), "", truncated, Extract(data))
 
 	case catalog.IsMarkdown(rel):
-		raw, _, err := s.readSource(rel)
+		// The fingerprint covers the whole source, not the capped prefix:
+		// MaxFileBytes bounds the rendered HTML for Markdown, so hashing only
+		// the first MaxFileBytes would make every edit past the cap invisible
+		// and leave stale text searchable.
+		sha, err := s.hashSource(rel)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "mino: fulltext: read %s: %v\n", rel, err)
+			fmt.Fprintf(os.Stderr, "mino: fulltext: hash %s: %v\n", rel, err)
 			return
 		}
-		sum := sha256.Sum256(raw)
-		sha := hex.EncodeToString(sum[:])
 		renderer := s.pre.RendererID(rel)
-		if entry, ok := s.current(rel); ok && entry.SHA == sha && entry.Renderer == renderer {
+		if entry, ok := index.Entry(rel); ok && entry.SHA == sha && entry.Renderer == renderer {
 			return
 		}
 		html, err := s.pre.HTML(rel)
@@ -473,18 +598,15 @@ func (s *Service) rebuild(rel string) {
 			return
 		}
 		data, truncated := capHTML([]byte(html), s.limits().MaxFileBytes)
-		s.store1(rel, sha, renderer, truncated, Extract(data))
+		s.store1(index, rel, sha, renderer, truncated, Extract(data))
 	}
 }
 
-func (s *Service) current(rel string) (Entry, bool) {
+// indexPtr returns the current index generation, or nil while disabled.
+func (s *Service) indexPtr() *Index {
 	s.mu.Lock()
-	index := s.index
-	s.mu.Unlock()
-	if index == nil {
-		return Entry{}, false
-	}
-	return index.Entry(rel)
+	defer s.mu.Unlock()
+	return s.index
 }
 
 func (s *Service) limits() Limits {
@@ -493,12 +615,28 @@ func (s *Service) limits() Limits {
 	return Limits{MaxFileBytes: s.settings.MaxFileBytes, MaxTotalBytes: s.settings.MaxTotalBytes}
 }
 
-func (s *Service) store1(rel, sha, renderer string, truncated bool, lines []string) {
+// store1 commits a finished rebuild. index is the generation the caller read
+// the source under.
+//
+// The per-rel lock makes the catalog re-check and the write one atomic step with
+// respect to drop: a removal either happens before (and this returns without
+// storing) or after (and it deletes what was just written). The old checks in
+// rebuild avoid wasted work; this one is the guarantee.
+func (s *Service) store1(index *Index, rel, sha, renderer string, truncated bool, lines []string) {
+	unlock := s.lockRel(rel)
+	defer unlock()
+
 	s.mu.Lock()
-	index := s.index
+	current := s.index
 	enabled := s.settings.Enabled
 	s.mu.Unlock()
-	if index == nil || !enabled {
+	// A reconfigure may have torn this generation down while the rebuild ran;
+	// storing into the replacement's name would put back a document the new
+	// generation has not validated.
+	if current == nil || current != index || !enabled {
+		return
+	}
+	if !s.cat.Has(rel) {
 		return
 	}
 	if !index.Upsert(rel, sha, renderer, truncated, lines) {
@@ -509,6 +647,42 @@ func (s *Service) store1(rel, sha, renderer string, truncated bool, lines []stri
 	}); err != nil {
 		fmt.Fprintf(os.Stderr, "mino: fulltext: store shard %s: %v\n", rel, err)
 	}
+}
+
+// hashSource hashes the whole file without loading it into memory. Markdown
+// fingerprints must cover the entire source: the byte cap applies to the
+// rendered HTML, and a tail edit past the cap would otherwise be invisible.
+// A source above prerender.MaxSourceBytes can never be rendered, so it is
+// reported as unrenderable instead of being hashed.
+func (s *Service) hashSource(rel string) (string, error) {
+	root, err := os.OpenRoot(s.root)
+	if err != nil {
+		return "", err
+	}
+	defer root.Close()
+
+	f, err := root.Open(rel)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+
+	info, err := f.Stat()
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() {
+		return "", os.ErrNotExist
+	}
+	if info.Size() > prerender.MaxSourceBytes {
+		return "", fmt.Errorf("source exceeds prerender limit (%d > %d)", info.Size(), int64(prerender.MaxSourceBytes))
+	}
+
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // readSource returns up to MaxFileBytes of the file and whether it was cut.
@@ -582,6 +756,7 @@ func (s *Service) Query(q string) Result {
 	index := s.index
 	enabled := s.settings.Enabled && index != nil
 	total := s.total
+	building := s.building
 	s.mu.Unlock()
 
 	if !enabled {
@@ -591,7 +766,7 @@ func (s *Service) Query(q string) Result {
 	indexed, capped := index.Stats()
 	res := Result{
 		Enabled:  true,
-		Building: indexed < total,
+		Building: building,
 		Indexed:  indexed,
 		Total:    total,
 		Capped:   capped,
@@ -621,6 +796,8 @@ func (s *Service) Close() {
 	}
 	s.index = nil
 	s.total = 0
+	s.building = false
+	s.warmDone = false
 	s.stopped = true
 	s.pending = make(map[string]struct{})
 	s.queue = nil

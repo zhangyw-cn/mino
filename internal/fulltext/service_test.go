@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -98,6 +99,24 @@ func consistently(t *testing.T, what string, window time.Duration, cond func() b
 
 func (s *stack) enable() {
 	s.svc.Configure(fulltext.Settings{Enabled: true, MaxFileBytes: 4 << 20, MaxTotalBytes: 64 << 20})
+}
+
+// removePrerenderCache empties prerender's HTML cache. Tests that count renders
+// need it: a warm cache serves pre.HTML without calling the renderer, so a
+// rebuild would be invisible in the count and a freshness test would pass even
+// with the guard removed.
+func removePrerenderCache(t *testing.T, root string) {
+	t.Helper()
+	if err := os.RemoveAll(filepath.Join(root, ".mino", "cache", "html")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// shardPath is where the store keeps rel's shard.
+func shardPath(root, rel string) string {
+	k := sha256.Sum256([]byte(rel))
+	key := hex.EncodeToString(k[:])
+	return filepath.Join(root, ".mino", "index", "fulltext", key[:2], key+".json")
 }
 
 func TestServiceDisabledByDefault(t *testing.T) {
@@ -200,15 +219,6 @@ func TestServiceQueryAfterCloseIsSafe(t *testing.T) {
 		t.Fatalf("Result = %+v", got)
 	}
 	s.svc.HandleEvents([]catalog.Event{{Kind: catalog.EventRemoved, Path: "doc.md"}})
-}
-
-func TestServiceRebuildsWhenRendererChanges(t *testing.T) {
-	s := newStack(t)
-	s.enable()
-	eventually(t, "initial build", func() bool { return s.svc.Query("").Indexed == 2 })
-	if got := s.svc.Query("全文搜索"); len(got.Files) != 1 || !strings.Contains(got.Files[0].Path, "doc.md") {
-		t.Fatalf("Result = %+v", got)
-	}
 }
 
 // volatileRenderer reports a fresh ID on every call, which defeats prerender's
@@ -408,6 +418,68 @@ func TestServiceCapsTotalBytes(t *testing.T) {
 	}
 }
 
+// TestServiceBuildingSettlesWithUnindexableDocument pins that Building means
+// "work outstanding", not "indexed < total". A document the total cap rejects
+// can never be indexed, so indexed < total would stay true forever.
+func TestServiceBuildingSettlesWithUnindexableDocument(t *testing.T) {
+	root := t.TempDir()
+	paragraph := strings.Repeat("这是一段足够长的正文内容。", 40)
+	writeFile(t, root, "small.html", "<p>小文档</p>")
+	writeFile(t, root, "huge.html", "<p>大文档"+paragraph+"</p>")
+
+	cat := catalog.New(root, mustMatcher(t))
+	if err := cat.Scan(); err != nil {
+		t.Fatal(err)
+	}
+	pre := prerender.NewService(root, cat, prerender.NewRegistry(prerender.NewMarkdownRenderer()), 1)
+	t.Cleanup(pre.Close)
+	svc := fulltext.NewService(root, cat, pre)
+	t.Cleanup(svc.Close)
+
+	// The cap has room for one document; the other is permanently rejected.
+	svc.Configure(fulltext.Settings{Enabled: true, MaxFileBytes: 1 << 20, MaxTotalBytes: 64})
+	eventually(t, "the cap settled", func() bool {
+		return svc.Query("").Capped
+	})
+	eventually(t, "building cleared despite the rejected document", func() bool {
+		got := svc.Query("")
+		return !got.Building && got.Indexed == 1 && got.Total == 2
+	})
+	// It must stay clear, not just flicker off.
+	consistently(t, "Building came back with nothing left to do", 300*time.Millisecond, func() bool {
+		return svc.Query("").Building
+	})
+}
+
+// TestServiceCappedClearsWhenLimitsGrow pins that Capped is derived from the
+// skipped set: raising the cap and re-indexing the rejects must clear it.
+func TestServiceCappedClearsWhenLimitsGrow(t *testing.T) {
+	root := t.TempDir()
+	paragraph := strings.Repeat("这是一段足够长的正文内容。", 40)
+	writeFile(t, root, "a.html", "<p>甲文档"+paragraph+"</p>")
+	writeFile(t, root, "b.html", "<p>乙文档"+paragraph+"</p>")
+
+	cat := catalog.New(root, mustMatcher(t))
+	if err := cat.Scan(); err != nil {
+		t.Fatal(err)
+	}
+	pre := prerender.NewService(root, cat, prerender.NewRegistry(prerender.NewMarkdownRenderer()), 1)
+	t.Cleanup(pre.Close)
+	svc := fulltext.NewService(root, cat, pre)
+	t.Cleanup(svc.Close)
+
+	svc.Configure(fulltext.Settings{Enabled: true, MaxFileBytes: 1 << 20, MaxTotalBytes: 2500})
+	eventually(t, "total cap hit", func() bool { return svc.Query("").Capped })
+
+	// Raising the cap re-queues the skipped paths; once both fit, nothing is
+	// being held back and Capped must go false.
+	svc.Configure(fulltext.Settings{Enabled: true, MaxFileBytes: 1 << 20, MaxTotalBytes: 1 << 20})
+	eventually(t, "cap lifted and both indexed", func() bool {
+		got := svc.Query("")
+		return got.Indexed == 2 && !got.Capped && !got.Building
+	})
+}
+
 func TestServiceRemovalIsSynchronous(t *testing.T) {
 	s := newStack(t)
 	s.enable()
@@ -457,8 +529,59 @@ func TestServiceBuildingFlag(t *testing.T) {
 	}
 }
 
-// TestServiceTotalFollowsCatalog pins that Total is the live catalog count, not
-// a number captured once when the index was opened.
+// TestServiceChangedBatchSkipsRecount pins the Finding 5 gate: a batch with no
+// add and no remove must not recount the catalog. catalog.Paths() sorts every
+// path while holding the catalog's read lock, so recounting per batch stalls the
+// watcher for a number that cannot have changed.
+//
+// It observes the gate by leaving the catalog one path ahead of what the
+// service has been told (a catalog update whose event was never delivered) and
+// then sending a change-only batch: with the gate Total keeps its old value,
+// without it Total is silently recomputed from the catalog.
+func TestServiceChangedBatchSkipsRecount(t *testing.T) {
+	s := newStack(t)
+	s.enable()
+	eventually(t, "initial build", func() bool { return s.svc.Query("").Indexed == 2 })
+	if got := s.svc.Query("").Total; got != 2 {
+		t.Fatalf("Total = %d, want 2", got)
+	}
+
+	// Grow the catalog without delivering the matching event.
+	writeFile(t, s.root, "extra.md", "# 额外\n\n尚未通知的文档。\n")
+	if err := s.cat.Scan(); err != nil {
+		t.Fatal(err)
+	}
+
+	// A change-only batch: nothing was added or removed as far as this batch
+	// says, so Total must not be recomputed.
+	s.svc.HandleEvents([]catalog.Event{{Kind: catalog.EventChanged, Path: "doc.md"}})
+	consistently(t, "a change-only batch recounted the catalog", 400*time.Millisecond, func() bool {
+		return s.svc.Query("").Total != 2
+	})
+
+	// An added event does recount, which is the other half of the gate.
+	s.svc.HandleEvents([]catalog.Event{{Kind: catalog.EventAdded, Path: "extra.md"}})
+	eventually(t, "Total follows an add", func() bool { return s.svc.Query("").Total == 3 })
+}
+func TestServiceRebuildsWhenRendererChanges(t *testing.T) {
+	s, ren := newCountingStack(t)
+	s.enable()
+	eventually(t, "initial build", func() bool { return s.svc.Query("").Indexed == 2 })
+	if n := ren.count(mdDocV1); n != 1 {
+		t.Fatalf("initial renders = %d, want 1", n)
+	}
+
+	// prerender answers from its own cache, so a rebuild would be invisible in
+	// the render count unless the cache is cold.
+	removePrerenderCache(t, s.root)
+
+	ren.setID("markdown-test-v2")
+	s.svc.HandleEvents([]catalog.Event{{Kind: catalog.EventChanged, Path: "doc.md"}})
+	eventually(t, "re-rendered under the new renderer", func() bool { return ren.count(mdDocV1) == 2 })
+	if got := s.svc.Query("全文搜索"); len(got.Files) != 1 || got.Files[0].Path != "doc.md" {
+		t.Fatalf("Result = %+v", got)
+	}
+}
 func TestServiceTotalFollowsCatalog(t *testing.T) {
 	s := newStack(t)
 	s.enable()
@@ -478,6 +601,10 @@ func TestServiceTotalFollowsCatalog(t *testing.T) {
 	})
 }
 
+// TestServiceReloadsShardsAfterRestart pins shard reuse. The restart is served
+// by a prerender whose renderer cannot render at all, so the document can only
+// be searchable if it came from the shard: a rebuild would have to call Render
+// and would then fail.
 func TestServiceReloadsShardsAfterRestart(t *testing.T) {
 	s, ren := newCountingStack(t)
 	s.enable()
@@ -487,13 +614,16 @@ func TestServiceReloadsShardsAfterRestart(t *testing.T) {
 	}
 	s.svc.Close()
 
-	// A second service over the same workspace must pick the shards back up
-	// instead of rebuilding from scratch.
+	// Empty the render cache too: a warm cache would answer pre.HTML without
+	// ever calling the renderer, and the test would prove nothing.
+	removePrerenderCache(t, s.root)
+
+	broken := &failingRenderer{id: "markdown-test-v1"}
 	cat := catalog.New(s.root, mustMatcher(t))
 	if err := cat.Scan(); err != nil {
 		t.Fatal(err)
 	}
-	pre := prerender.NewService(s.root, cat, prerender.NewRegistry(ren), 1)
+	pre := prerender.NewService(s.root, cat, prerender.NewRegistry(broken), 1)
 	t.Cleanup(pre.Close)
 	svc := fulltext.NewService(s.root, cat, pre)
 	t.Cleanup(svc.Close)
@@ -503,9 +633,34 @@ func TestServiceReloadsShardsAfterRestart(t *testing.T) {
 	if got := svc.Query("全文搜索"); len(got.Files) != 1 || got.Files[0].Path != "doc.md" {
 		t.Fatalf("Result = %+v", got)
 	}
-	if n := ren.count(mdDocV1); n != 1 {
-		t.Fatalf("renders after restart = %d, want 1 (shard was reloaded, not rebuilt)", n)
+	if n := broken.count(); n != 0 {
+		t.Fatalf("renders after restart = %d, want 0 (the shard must be reused, not rebuilt)", n)
 	}
+}
+
+// failingRenderer refuses to render anything and counts the attempts, so a test
+// can tell "served from the shard" apart from "rebuilt".
+type failingRenderer struct {
+	id string
+
+	mu    sync.Mutex
+	calls int
+}
+
+func (f *failingRenderer) ID() string                { return f.id }
+func (f *failingRenderer) CanHandle(rel string) bool { return catalog.IsMarkdown(rel) }
+
+func (f *failingRenderer) Render([]byte) (string, error) {
+	f.mu.Lock()
+	f.calls++
+	f.mu.Unlock()
+	return "", errors.New("renderer unavailable")
+}
+
+func (f *failingRenderer) count() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.calls
 }
 
 func mustMatcher(t *testing.T) *ignore.Matcher {
@@ -599,10 +754,7 @@ func TestServiceConcurrentRebuildAndRemove(t *testing.T) {
 // readShard loads the on-disk shard for rel.
 func readShard(t *testing.T, root, rel string) fulltext.Shard {
 	t.Helper()
-	k := sha256.Sum256([]byte(rel))
-	key := hex.EncodeToString(k[:])
-	p := filepath.Join(root, ".mino", "index", "fulltext", key[:2], key+".json")
-	data, err := os.ReadFile(p)
+	data, err := os.ReadFile(shardPath(root, rel))
 	if err != nil {
 		t.Fatalf("read shard: %v", err)
 	}
@@ -613,13 +765,20 @@ func readShard(t *testing.T, root, rel string) fulltext.Shard {
 	return sh
 }
 
-// TestServiceRemovalBeatsInFlightRebuild pins the case the brief's code gets
-// wrong: a rebuild that is already reading the file when the removal arrives
-// must not put the document back. The renderer blocks inside Render until the
-// removal has been applied, which makes the interleaving deterministic.
+// TestServiceRemovalBeatsInFlightRebuild pins that a rebuild already in flight
+// when the removal arrives does not put the document back. The renderer blocks
+// inside Render until the removal has been applied, which makes the
+// interleaving deterministic.
+//
+// Scope note: prerender.HTML re-checks the catalog after rendering, so on the
+// Markdown path a removal that lands before the render returns is caught there.
+// This test pins the end-to-end invariant (no entry, no shard, Total follows the
+// catalog); TestServiceRemovalDuringExtract pins the window that only the
+// full-text per-rel lock can cover.
 func TestServiceRemovalBeatsInFlightRebuild(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "doc.md", mdDocV1)
+	writeFile(t, root, "keep.md", "# 保留\n\n另一篇文档。\n")
 	m, err := ignore.New(nil)
 	if err != nil {
 		t.Fatal(err)
@@ -629,16 +788,22 @@ func TestServiceRemovalBeatsInFlightRebuild(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ren := &blockingRenderer{inner: prerender.NewMarkdownRenderer(), entered: make(chan struct{}, 2), release: make(chan struct{})}
+	ren := &blockingRenderer{inner: prerender.NewMarkdownRenderer(), entered: make(chan struct{}, 1), release: make(chan struct{})}
 	pre := prerender.NewService(root, cat, prerender.NewRegistry(ren), 1)
 	t.Cleanup(pre.Close)
 	svc := fulltext.NewService(root, cat, pre)
 	t.Cleanup(svc.Close)
 
 	svc.Configure(fulltext.Settings{Enabled: true, MaxFileBytes: 4 << 20, MaxTotalBytes: 64 << 20})
+	eventually(t, "initial build", func() bool { return svc.Query("").Indexed == 2 })
 
-	// Wait until the worker is inside Render for doc.md, then remove the file
-	// from the catalog and deliver the event while the rebuild is still stuck.
+	// Arm the block only now: the initial build must not be the render that
+	// stalls, and the edit forces a real re-render rather than a freshness skip.
+	const edited = "# 文档标题\n\n改写后的内容丙丙丙。\n"
+	ren.arm()
+	writeFile(t, root, "doc.md", edited)
+	svc.HandleEvents([]catalog.Event{{Kind: catalog.EventChanged, Path: "doc.md"}})
+
 	select {
 	case <-ren.entered:
 	case <-time.After(5 * time.Second):
@@ -647,40 +812,135 @@ func TestServiceRemovalBeatsInFlightRebuild(t *testing.T) {
 	removePath(t, root, "doc.md")
 	cat.ApplyFSChange(filepath.Join(root, "doc.md"), true)
 	svc.HandleEvents([]catalog.Event{{Kind: catalog.EventRemoved, Path: "doc.md"}})
+
+	// Total follows the catalog immediately, and the surviving document stays.
+	if got := svc.Query(""); got.Total != 1 || got.Indexed != 1 {
+		t.Fatalf("Result = %+v right after removal, want Indexed 1 / Total 1", got)
+	}
 	close(ren.release)
 
-	// The rebuild now finishes and tries to store the document. It must notice
-	// the catalog no longer has it and drop it instead of resurrecting it.
+	// The rebuild now finishes and tries to store the document. It must not.
 	consistently(t, "the in-flight rebuild resurrected a removed document", 700*time.Millisecond, func() bool {
 		got := svc.Query("")
-		return got.Indexed != 0 || len(svc.Query("全文搜索").Files) != 0
+		return got.Indexed != 1 || len(svc.Query("改写后的内容").Files) != 0
 	})
-	if _, err := os.Stat(filepath.Join(root, ".mino", "index", "fulltext")); err == nil {
-		k := sha256.Sum256([]byte("doc.md"))
-		key := hex.EncodeToString(k[:])
-		p := filepath.Join(root, ".mino", "index", "fulltext", key[:2], key+".json")
-		if _, statErr := os.Stat(p); statErr == nil {
-			t.Fatalf("removed document left a shard on disk: %s", p)
-		}
+	if _, err := os.Stat(shardPath(root, "doc.md")); !os.IsNotExist(err) {
+		t.Fatalf("removed document left a shard on disk: %v", err)
+	}
+	if got := svc.Query("另一篇文档"); len(got.Files) != 1 {
+		t.Fatalf("surviving document lost: %+v", got)
 	}
 }
 
-// blockingRenderer blocks the first Render until release is closed.
+// TestServiceRemovalDuringExtract covers the window only the full-text layer can
+// close. prerender.HTML re-checks the catalog after rendering, so it catches a
+// removal that lands during Render; once HTML has been returned and Extract is
+// running over it, nothing re-checks, and the store step used to put the
+// document (and its shard) back permanently.
+//
+// The interleaving is deterministic rather than timing-based. A probe call to
+// pre.HTML blocks on prerender's per-rel lock, which the rebuild holds until its
+// render returns; the probe therefore unblocks at the exact moment the rebuild
+// runs its post-render check and starts Extract. The removal is delivered then,
+// with Extract over a multi-megabyte document keeping the window open for orders
+// of magnitude longer than delivering the event takes.
+func TestServiceRemovalDuringExtract(t *testing.T) {
+	root := t.TempDir()
+	// Big enough that Extract dominates the rebuild and the window is wide.
+	big := "# 文档标题\n\n" + strings.Repeat("一行用来撑大渲染结果与提取耗时的正文内容。\n\n", 20000)
+	writeFile(t, root, "doc.md", big)
+
+	cat := catalog.New(root, mustMatcher(t))
+	if err := cat.Scan(); err != nil {
+		t.Fatal(err)
+	}
+	ren := &blockingRenderer{inner: prerender.NewMarkdownRenderer(), entered: make(chan struct{}, 1), release: make(chan struct{})}
+	pre := prerender.NewService(root, cat, prerender.NewRegistry(ren), 1)
+	t.Cleanup(pre.Close)
+	svc := fulltext.NewService(root, cat, pre)
+	t.Cleanup(svc.Close)
+
+	svc.Configure(fulltext.Settings{Enabled: true, MaxFileBytes: 32 << 20, MaxTotalBytes: 128 << 20})
+	eventually(t, "initial build", func() bool { return svc.Query("").Indexed == 1 })
+
+	// Force a re-render: change the source, and let prerender serve from a cold
+	// cache so the rebuild really re-renders.
+	edited := big + "改写的尾部内容丁丁丁。\n"
+	writeFile(t, root, "doc.md", edited)
+	removePrerenderCache(t, root)
+	ren.arm()
+	svc.HandleEvents([]catalog.Event{{Kind: catalog.EventChanged, Path: "doc.md"}})
+
+	select {
+	case <-ren.entered:
+	case <-time.After(10 * time.Second):
+		t.Fatal("timed out waiting for the rebuild to enter Render")
+	}
+
+	// The rebuild now holds prerender's lock for doc.md. The probe can only
+	// return once that render has been handed back to the full-text layer.
+	probe := make(chan struct{})
+	go func() {
+		defer close(probe)
+		_, _ = pre.HTML("doc.md")
+	}()
+	close(ren.release)
+	select {
+	case <-probe:
+	case <-time.After(10 * time.Second):
+		t.Fatal("timed out waiting for the rebuild to leave prerender")
+	}
+
+	// The rebuild is now past its post-render check and inside Extract. Remove
+	// the document and deliver the event while it is.
+	removePath(t, root, "doc.md")
+	cat.ApplyFSChange(filepath.Join(root, "doc.md"), true)
+	svc.HandleEvents([]catalog.Event{{Kind: catalog.EventRemoved, Path: "doc.md"}})
+
+	// Wait for the rebuild to finish, then inspect the outcome: nothing may have
+	// been put back, in memory or on disk.
+	eventually(t, "the rebuild settled", func() bool { return !svc.Query("").Building })
+	if got := svc.Query(""); got.Indexed != 0 || got.Total != 0 {
+		t.Fatalf("Result = %+v, want Indexed 0 / Total 0", got)
+	}
+	if files := svc.Query("改写的尾部内容").Files; len(files) != 0 {
+		t.Fatalf("a removal during Extract was undone: %+v", files)
+	}
+	if _, err := os.Stat(shardPath(root, "doc.md")); !os.IsNotExist(err) {
+		t.Fatalf("removed document left a shard on disk: %v", err)
+	}
+}
+
+// blockingRenderer blocks Render once, after arm, until release is closed.
 type blockingRenderer struct {
 	inner   *prerender.MarkdownRenderer
 	entered chan struct{}
 	release chan struct{}
-	once    sync.Once
+
+	mu   sync.Mutex
+	once bool
+	hit  bool
 }
 
 func (b *blockingRenderer) ID() string                { return "markdown-blocking-v1" }
 func (b *blockingRenderer) CanHandle(rel string) bool { return catalog.IsMarkdown(rel) }
 
+func (b *blockingRenderer) arm() {
+	b.mu.Lock()
+	b.once = true
+	b.mu.Unlock()
+}
+
 func (b *blockingRenderer) Render(src []byte) (string, error) {
-	b.once.Do(func() {
+	b.mu.Lock()
+	if b.once && !b.hit {
+		b.hit = true
+		b.mu.Unlock()
 		b.entered <- struct{}{}
 		<-b.release
-	})
+	} else {
+		b.mu.Unlock()
+	}
 	return b.inner.Render(src)
 }
 
@@ -786,6 +1046,13 @@ func TestServiceMarkdownFreshness(t *testing.T) {
 		t.Fatalf("initial renders = %d, want 1", n)
 	}
 
+	// Drop prerender's HTML cache. With a warm cache, pre.HTML answers without
+	// invoking the renderer, so a rebuild that wrongly calls pre.HTML would be
+	// invisible in the render count and this test would pass with the freshness
+	// guard deleted. Without the cache, any pre.HTML call must render, so the
+	// count is a faithful count of freshness misses.
+	removePrerenderCache(t, s.root)
+
 	// A sentinel: once its new text is searchable the debounced flush has run.
 	const sentinel = "# 哨兵\n\n第二次内容。\n"
 	writeFile(t, s.root, "sentinel.md", sentinel)
@@ -810,4 +1077,48 @@ func TestServiceMarkdownFreshness(t *testing.T) {
 	ren.setID("markdown-test-v2")
 	s.svc.HandleEvents([]catalog.Event{{Kind: catalog.EventChanged, Path: "doc.md"}})
 	eventually(t, "rebuilt for the new renderer", func() bool { return ren.count(mdDocV1) == 2 })
+}
+
+// TestServiceMarkdownFingerprintCoversWholeSource pins that the Markdown
+// fingerprint is taken over the whole source, not over the prefix that
+// MaxFileBytes caps. An edit past the cap must be visible to the freshness
+// check, otherwise the stale text stays searchable forever.
+func TestServiceMarkdownFingerprintCoversWholeSource(t *testing.T) {
+	root := t.TempDir()
+	const cap = 1024
+	body := "# 文档标题\n\n头部内容。\n" + strings.Repeat("填充段落用来越过字节上限。\n", 120) + "尾部旧标记\n"
+	if len(body) <= cap {
+		t.Fatalf("fixture is only %d bytes, it must exceed the %d byte cap", len(body), cap)
+	}
+	writeFile(t, root, "doc.md", body)
+
+	cat := catalog.New(root, mustMatcher(t))
+	if err := cat.Scan(); err != nil {
+		t.Fatal(err)
+	}
+	pre := prerender.NewService(root, cat, prerender.NewRegistry(prerender.NewMarkdownRenderer()), 1)
+	t.Cleanup(pre.Close)
+	svc := fulltext.NewService(root, cat, pre)
+	t.Cleanup(svc.Close)
+
+	svc.Configure(fulltext.Settings{Enabled: true, MaxFileBytes: cap, MaxTotalBytes: 64 << 20})
+	eventually(t, "indexed", func() bool { return svc.Query("").Indexed == 1 })
+
+	sum := sha256.Sum256([]byte(body))
+	if got := readShard(t, root, "doc.md").SHA; got != hex.EncodeToString(sum[:]) {
+		t.Fatalf("shard SHA = %s, want the whole source's %s", got, hex.EncodeToString(sum[:]))
+	}
+
+	// Change only the tail, which sits past MaxFileBytes.
+	newBody := body[:len(body)-len("尾部旧标记\n")] + "尾部新标记\n"
+	if newBody[:cap] != body[:cap] {
+		t.Fatal("fixture is wrong: the edit must leave the capped prefix untouched")
+	}
+	writeFile(t, root, "doc.md", newBody)
+	svc.HandleEvents([]catalog.Event{{Kind: catalog.EventChanged, Path: "doc.md"}})
+
+	newSum := sha256.Sum256([]byte(newBody))
+	eventually(t, "the tail edit reached the fingerprint", func() bool {
+		return readShard(t, root, "doc.md").SHA == hex.EncodeToString(newSum[:])
+	})
 }

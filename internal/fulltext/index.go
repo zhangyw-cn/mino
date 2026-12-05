@@ -68,7 +68,6 @@ type Index struct {
 	inv     map[string][]posting
 	total   int64
 	skipped map[string]struct{}
-	capped  bool
 	limits  Limits
 }
 
@@ -113,7 +112,6 @@ func (x *Index) Upsert(rel, sha, renderer string, truncated bool, lines []string
 	}
 	if base+int64(nbytes) > x.limits.MaxTotalBytes {
 		x.skipped[rel] = struct{}{}
-		x.capped = true
 		return false
 	}
 
@@ -184,10 +182,13 @@ func (x *Index) Entry(rel string) (Entry, bool) {
 	return Entry{SHA: d.sha, Renderer: d.renderer, Truncated: d.truncated}, true
 }
 
+// Stats reports the indexed document count and whether the total byte cap is
+// currently holding anything back. Capped is derived from the skipped set, not
+// sticky: raising the cap and re-indexing the rejects clears it again.
 func (x *Index) Stats() (int, bool) {
 	x.mu.RLock()
 	defer x.mu.RUnlock()
-	return len(x.byRel), x.capped
+	return len(x.byRel), len(x.skipped) > 0
 }
 
 func (x *Index) Skipped() []string {
