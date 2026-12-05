@@ -351,3 +351,13 @@ func fileExists(p string) bool {
 	_, err := os.Stat(p)
 	return err == nil
 }
+
+func TestRendererID(t *testing.T) {
+	_, _, svc := newTestService(t)
+	if got := svc.RendererID("docs/sample.md"); got != "markdown-gfm-v3" {
+		t.Fatalf("RendererID = %q", got)
+	}
+	if got := svc.RendererID("docs/page.html"); got != "" {
+		t.Fatalf("RendererID for html = %q, want empty", got)
+	}
+}

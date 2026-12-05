@@ -169,6 +169,17 @@ func (s *Service) removeCache(rel string) {
 	}
 }
 
+// RendererID returns the ID of the renderer that handles rel, or "" when no
+// renderer claims it. Callers use it to tell whether a cached rendering is
+// still produced by the current renderer.
+func (s *Service) RendererID(rel string) string {
+	ren := s.reg.For(rel)
+	if ren == nil {
+		return ""
+	}
+	return ren.ID()
+}
+
 // HTML returns the rendered HTML for rel. Errors wrap ErrNotFound or ErrRender.
 func (s *Service) HTML(rel string) (string, error) {
 	original := rel
