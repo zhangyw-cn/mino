@@ -166,6 +166,28 @@ func TestIndexRemoveReleasesBytes(t *testing.T) {
 	}
 }
 
+func TestIndexAccruesTotalBytes(t *testing.T) {
+	// Each document below counts as 5 bytes: len("aaaa")+1 for the separator.
+	x := NewIndex(Limits{MaxFileBytes: 1 << 20, MaxTotalBytes: 9})
+	if ok := x.Upsert("a.md", "sha1", "", false, []string{"aaaa"}); !ok {
+		t.Fatal("first upsert rejected")
+	}
+	// 5 + 5 = 10 > 9, so the second must be rejected. The base check alone
+	// cannot catch it: only a running total makes the arithmetic bite.
+	if ok := x.Upsert("b.md", "sha1", "", false, []string{"bbbb"}); ok {
+		t.Fatal("second upsert accepted: running total not charged")
+	}
+	if _, capped := x.Stats(); !capped {
+		t.Fatal("capped not reported")
+	}
+	if got := x.Skipped(); len(got) != 1 || got[0] != "b.md" {
+		t.Fatalf("Skipped = %v", got)
+	}
+	if got := x.Query(Query("bbbb")); len(got) != 0 {
+		t.Fatalf("rejected document still indexed: %+v", got)
+	}
+}
+
 func TestIndexSnippetLengthCapped(t *testing.T) {
 	// Two hits far apart on one line must not widen the window to the whole line.
 	// The padding is punctuation so the two "needle" runs stay separate tokens.
