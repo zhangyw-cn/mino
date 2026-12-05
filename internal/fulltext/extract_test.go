@@ -71,3 +71,35 @@ func TestExtractSurvivesBrokenMarkup(t *testing.T) {
 		t.Fatalf("Extract = %q, want both before and after", joined)
 	}
 }
+
+func TestExtractSkipsTemplateAndIframe(t *testing.T) {
+	src := []byte(`<template>tpl text</template><iframe>fallback text</iframe><p>kept</p>`)
+	want := []string{"kept"}
+	if got := Extract(src); !slices.Equal(got, want) {
+		t.Fatalf("Extract = %v, want %v", got, want)
+	}
+}
+
+func TestExtractTreatsNBSPAsSpace(t *testing.T) {
+	src := []byte("<p>a\u00a0b</p>")
+	want := []string{"a b"}
+	if got := Extract(src); !slices.Equal(got, want) {
+		t.Fatalf("Extract = %v, want %v", got, want)
+	}
+}
+
+func TestExtractBreaksDetailsAndSummary(t *testing.T) {
+	src := []byte(`<details><summary>点击展开</summary>隐藏的正文</details>`)
+	want := []string{"点击展开", "隐藏的正文"}
+	if got := Extract(src); !slices.Equal(got, want) {
+		t.Fatalf("Extract = %v, want %v", got, want)
+	}
+}
+
+func TestExtractBreaksTableCaptionAndSelect(t *testing.T) {
+	src := []byte(`<table><caption>表格标题</caption><tr><td>单元格</td></tr></table><select><option>一</option><option>二</option></select>`)
+	want := []string{"表格标题", "单元格", "一", "二"}
+	if got := Extract(src); !slices.Equal(got, want) {
+		t.Fatalf("Extract = %v, want %v", got, want)
+	}
+}

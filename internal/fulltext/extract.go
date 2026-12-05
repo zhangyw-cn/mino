@@ -8,20 +8,22 @@ import (
 )
 
 // skipSubtree lists elements whose text never reaches the page.
-var skipSubtree = map[string]bool{
-	"head": true, "script": true, "style": true, "noscript": true,
-	"template": true, "svg": true,
+var skipSubtree = map[string]struct{}{
+	"head": {}, "script": {}, "style": {}, "noscript": {},
+	"template": {}, "svg": {}, "iframe": {},
 }
 
 // breakTags lists elements that start a new text line.
-var breakTags = map[string]bool{
-	"br": true, "p": true, "div": true, "li": true, "tr": true, "td": true,
-	"th": true, "table": true, "ul": true, "ol": true, "dl": true, "dt": true,
-	"dd": true, "pre": true, "blockquote": true, "h1": true, "h2": true,
-	"h3": true, "h4": true, "h5": true, "h6": true, "section": true,
-	"article": true, "header": true, "footer": true, "nav": true,
-	"aside": true, "main": true, "figure": true, "figcaption": true,
-	"hr": true,
+var breakTags = map[string]struct{}{
+	"br": {}, "p": {}, "div": {}, "li": {}, "tr": {}, "td": {},
+	"th": {}, "table": {}, "ul": {}, "ol": {}, "dl": {}, "dt": {},
+	"dd": {}, "pre": {}, "blockquote": {}, "h1": {}, "h2": {},
+	"h3": {}, "h4": {}, "h5": {}, "h6": {}, "section": {},
+	"article": {}, "header": {}, "footer": {}, "nav": {},
+	"aside": {}, "main": {}, "figure": {}, "figcaption": {}, "hr": {},
+	"address": {}, "caption": {}, "details": {}, "dialog": {}, "fieldset": {},
+	"hgroup": {}, "legend": {}, "menu": {}, "option": {}, "output": {},
+	"select": {}, "summary": {}, "textarea": {},
 }
 
 type extractor struct {
@@ -31,8 +33,8 @@ type extractor struct {
 }
 
 // Extract returns the visible text of an HTML document, one element per block.
-// Script, style, head, template and svg subtrees are skipped; <pre> keeps its
-// line breaks, every other block merges them into one line.
+// Script, style, head, template, svg and iframe subtrees are skipped; <pre>
+// keeps its line breaks, every other block merges them into one line.
 func Extract(src []byte) []string {
 	doc, err := html.Parse(bytes.NewReader(src))
 	if err != nil {
@@ -54,19 +56,19 @@ func (e *extractor) walk(n *html.Node) {
 		return
 	case html.ElementNode:
 		name := strings.ToLower(n.Data)
-		if skipSubtree[name] {
+		if _, ok := skipSubtree[name]; ok {
 			return
 		}
 		if name == "pre" {
 			e.pre++
 		}
-		if breakTags[name] {
+		if _, ok := breakTags[name]; ok {
 			e.flush()
 		}
 		for c := n.FirstChild; c != nil; c = c.NextSibling {
 			e.walk(c)
 		}
-		if breakTags[name] {
+		if _, ok := breakTags[name]; ok {
 			e.flush()
 		}
 		if name == "pre" {
