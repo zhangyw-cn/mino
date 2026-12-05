@@ -12,8 +12,10 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/zhangyw-cn/mino/internal/catalog"
+	"github.com/zhangyw-cn/mino/internal/fulltext"
 	"github.com/zhangyw-cn/mino/internal/ignore"
 	"github.com/zhangyw-cn/mino/internal/prerender"
 	"github.com/zhangyw-cn/mino/internal/server"
@@ -28,7 +30,9 @@ func newTestPre(t *testing.T, root string, cat *catalog.Catalog) *prerender.Serv
 	return pre
 }
 
-func newTestServer(t *testing.T) (*server.Server, *httptest.Server, string) {
+// newTestWorkspace builds a small workspace with one HTML app and one Markdown
+// file, plus the catalog and prerender service that describe it.
+func newTestWorkspace(t *testing.T) (string, *catalog.Catalog, *prerender.Service) {
 	t.Helper()
 
 	root := t.TempDir()
@@ -49,8 +53,14 @@ func newTestServer(t *testing.T) (*server.Server, *httptest.Server, string) {
 	if err := cat.Scan(); err != nil {
 		t.Fatal(err)
 	}
+	return root, cat, newTestPre(t, root, cat)
+}
 
-	srv := server.New(root, "demo", "", cat, server.NewHub(), newTestPre(t, root, cat))
+func newTestServer(t *testing.T) (*server.Server, *httptest.Server, string) {
+	t.Helper()
+
+	root, cat, pre := newTestWorkspace(t)
+	srv := server.New(root, "demo", "", cat, server.NewHub(), pre)
 	return srv, httptest.NewServer(srv.Handler()), root
 }
 
@@ -981,4 +991,180 @@ func TestConfigPatchRejectsOutOfRangeFulltext(t *testing.T) {
 	if !strings.Contains(failure.Error, "65536") {
 		t.Fatalf("error = %q, want it to mention 65536", failure.Error)
 	}
+}
+
+func newFulltextServer(t *testing.T) (*server.Server, *httptest.Server, string) {
+	t.Helper()
+	root, cat, pre := newTestWorkspace(t)
+	srv := server.New(root, "demo", "", cat, server.NewHub(), pre)
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+	ft := fulltext.NewService(root, cat, pre)
+	t.Cleanup(ft.Close)
+	srv.SetFulltext(ft)
+	return srv, ts, root
+}
+
+func TestFulltextDisabled(t *testing.T) {
+	_, ts, _ := newFulltextServer(t)
+	res, err := http.Get(ts.URL + "/api/fulltext?q=hello")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var body struct {
+		Enabled bool             `json:"enabled"`
+		Total   int              `json:"total"`
+		Results []map[string]any `json:"results"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Enabled {
+		t.Fatal("enabled must be false before the index is turned on")
+	}
+	if body.Results == nil {
+		t.Fatal("results must be an empty array, not null")
+	}
+	if body.Total != 0 {
+		t.Fatalf("total = %d", body.Total)
+	}
+}
+
+// TestFulltextWithoutService covers a Server that was never given a service:
+// the route must still answer in the shape the UI expects.
+func TestFulltextWithoutService(t *testing.T) {
+	_, ts, _ := newTestServer(t)
+	defer ts.Close()
+
+	body := getJSONBody(t, ts.URL+"/api/fulltext?q=hello")
+	if body["enabled"] != false {
+		t.Fatalf("enabled = %v, want false", body["enabled"])
+	}
+	if results, ok := body["results"].([]any); !ok || len(results) != 0 {
+		t.Fatalf("results = %v, want an empty array", body["results"])
+	}
+}
+
+func TestFulltextEnabledByConfig(t *testing.T) {
+	_, ts, _ := newFulltextServer(t)
+	req, err := http.NewRequest(http.MethodPatch, ts.URL+"/api/config",
+		strings.NewReader(`{"fulltextIndex":true}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d", res.StatusCode)
+	}
+
+	// Configure runs before the response is written, so the switch is already on
+	// by the time PATCH returns; only the index build is asynchronous.
+	first := getJSONBody(t, ts.URL+"/api/fulltext?q=Hello")
+	if first["enabled"] != true {
+		t.Fatalf("enabled = %v right after the patch, want true", first["enabled"])
+	}
+
+	// Poll for the build itself: "indexed" can count a document before its
+	// terms are searchable, so wait for a hit rather than for a counter.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		body := getJSONBody(t, ts.URL+"/api/fulltext?q=Hello")
+		if body["enabled"] != true {
+			t.Fatalf("enabled = %v, want it to stay true while indexing", body["enabled"])
+		}
+		results, ok := body["results"].([]any)
+		if !ok {
+			t.Fatalf("results = %v, want an array", body["results"])
+		}
+		if len(results) > 0 {
+			first, _ := results[0].(map[string]any)
+			if first["path"] != "notes/readme.md" {
+				t.Fatalf("first result = %v, want notes/readme.md", first)
+			}
+			if total, _ := body["total"].(float64); total != 2 {
+				t.Fatalf("total = %v, want 2", body["total"])
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no results for Hello: %v", body)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// TestFulltextDisableAfterEnable checks that turning the feature off through
+// the config endpoint tears the index down again.
+func TestFulltextDisableAfterEnable(t *testing.T) {
+	_, ts, _ := newFulltextServer(t)
+	for _, on := range []string{`{"fulltextIndex":true}`, `{"fulltextIndex":false}`} {
+		req, err := http.NewRequest(http.MethodPatch, ts.URL+"/api/config", strings.NewReader(on))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != http.StatusOK {
+			t.Fatalf("patch %s: status = %d", on, res.StatusCode)
+		}
+	}
+	body := getJSONBody(t, ts.URL+"/api/fulltext?q=Hello")
+	if body["enabled"] != false {
+		t.Fatalf("enabled = %v, want false after disabling", body["enabled"])
+	}
+	if results, ok := body["results"].([]any); !ok || len(results) != 0 {
+		t.Fatalf("results = %v, want an empty array", body["results"])
+	}
+}
+
+func TestMetaReportsFulltext(t *testing.T) {
+	_, ts, _ := newFulltextServer(t)
+	body := getJSONBody(t, ts.URL+"/api/meta")
+	if body["fulltext"] != false {
+		t.Fatalf("meta = %v", body)
+	}
+
+	req, err := http.NewRequest(http.MethodPatch, ts.URL+"/api/config",
+		strings.NewReader(`{"fulltextIndex":true}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d", res.StatusCode)
+	}
+
+	body = getJSONBody(t, ts.URL+"/api/meta")
+	if body["fulltext"] != true {
+		t.Fatalf("meta after enabling = %v", body)
+	}
+}
+
+func getJSONBody(t *testing.T, url string) map[string]any {
+	t.Helper()
+	res, err := http.Get(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var body map[string]any
+	if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	return body
 }

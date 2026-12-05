@@ -15,6 +15,7 @@ import (
 	"github.com/zhangyw-cn/mino/internal/asset"
 	"github.com/zhangyw-cn/mino/internal/catalog"
 	"github.com/zhangyw-cn/mino/internal/config"
+	"github.com/zhangyw-cn/mino/internal/fulltext"
 	"github.com/zhangyw-cn/mino/internal/httpcall"
 	"github.com/zhangyw-cn/mino/internal/prerender"
 	"github.com/zhangyw-cn/mino/internal/ui"
@@ -29,6 +30,7 @@ type Server struct {
 	cat      *catalog.Catalog
 	hub      *Hub
 	pre      *prerender.Service
+	ft       *fulltext.Service
 	mdViewer *template.Template
 
 	mu           sync.RWMutex
@@ -98,6 +100,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/search", s.searchHandler)
 	mux.Handle("GET /api/events", s.hub)
 	mux.HandleFunc("GET /api/meta", s.metaHandler)
+	mux.HandleFunc("GET /api/fulltext", s.fulltextHandler)
 	mux.HandleFunc("GET /api/config", s.getConfig)
 	mux.HandleFunc("PATCH /api/config", s.patchConfig)
 	mux.HandleFunc("GET /api/dev/llm/settings", s.getLLMSettings)
@@ -120,6 +123,28 @@ func (s *Server) SetWatchEnabled(enabled bool) {
 	s.mu.Unlock()
 }
 
+// SetFulltext wires the full-text index. Passing nil disables /api/fulltext,
+// which then answers as if the feature were turned off.
+func (s *Server) SetFulltext(ft *fulltext.Service) {
+	s.mu.Lock()
+	s.ft = ft
+	s.mu.Unlock()
+}
+
+func (s *Server) fulltext() *fulltext.Service {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.ft
+}
+
+// fulltextEnabled reports the live switch state. A wired service that was
+// never configured, or was configured off, reports false: /api/meta's
+// "fulltext" field mirrors fulltext_index, not the presence of the service.
+func (s *Server) fulltextEnabled() bool {
+	ft := s.fulltext()
+	return ft != nil && ft.Query("").Enabled
+}
+
 func (s *Server) treeHandler(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, treeResponse(s.cat.Tree()))
 }
@@ -137,10 +162,21 @@ func (s *Server) metaHandler(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, struct {
 		Name         string `json:"name"`
 		WatchEnabled bool   `json:"watchEnabled"`
+		Fulltext     bool   `json:"fulltext"`
 	}{
 		Name:         s.cfgName,
 		WatchEnabled: enabled,
+		Fulltext:     s.fulltextEnabled(),
 	})
+}
+
+func (s *Server) fulltextHandler(w http.ResponseWriter, r *http.Request) {
+	ft := s.fulltext()
+	if ft == nil {
+		writeJSON(w, fulltext.Result{Enabled: false, Files: []fulltext.FileResult{}})
+		return
+	}
+	writeJSON(w, ft.Query(r.URL.Query().Get("q")))
 }
 
 type configJSON struct {
@@ -230,6 +266,13 @@ func (s *Server) patchConfig(w http.ResponseWriter, r *http.Request) {
 		}
 		writeConfigError(w, http.StatusInternalServerError, "无法读取配置")
 		return
+	}
+	if ft := s.fulltext(); ft != nil {
+		ft.Configure(fulltext.Settings{
+			Enabled:       cfg.FulltextIndex,
+			MaxFileBytes:  cfg.FulltextMaxFileBytes,
+			MaxTotalBytes: cfg.FulltextMaxTotalBytes,
+		})
 	}
 	writeJSON(w, configBody(cfg))
 }
