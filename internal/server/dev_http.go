@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/zhangyw-cn/mino/internal/httpcall"
@@ -45,12 +46,17 @@ func (s *Server) postHTTPFetch(w http.ResponseWriter, r *http.Request) {
 }
 
 func logHTTPFetch(req httpcall.Request, apiErr *httpcall.Error, upstream int, elapsed time.Duration) {
-	host := httpCallHost(req.URL)
+	method := oneLogField(req.Method)
+	host := oneLogField(httpCallHost(req.URL))
 	if apiErr != nil {
-		log.Printf("http fetch method=%s host=%s status=%d error=%s duration=%s", req.Method, host, apiErr.Status, apiErr.Message, elapsed)
+		log.Printf("http fetch method=%s host=%s status=%d error=%s duration=%s", method, host, apiErr.Status, apiErr.Message, elapsed)
 		return
 	}
-	log.Printf("http fetch method=%s host=%s upstream=%d duration=%s", req.Method, host, upstream, elapsed)
+	log.Printf("http fetch method=%s host=%s upstream=%d duration=%s", method, host, upstream, elapsed)
+}
+
+func oneLogField(value string) string {
+	return strings.NewReplacer("\r", " ", "\n", " ").Replace(value)
 }
 
 func httpCallHost(raw string) string {

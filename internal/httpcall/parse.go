@@ -170,12 +170,36 @@ func oneJSONObject(raw []byte) (map[string]json.RawMessage, *Error) {
 }
 
 func jsonObject(raw json.RawMessage) (map[string]json.RawMessage, bool) {
-	raw = bytes.TrimSpace(raw)
-	if len(raw) == 0 || raw[0] != '{' {
+	dec := json.NewDecoder(bytes.NewReader(bytes.TrimSpace(raw)))
+	tok, err := dec.Token()
+	if err != nil || tok != json.Delim('{') {
 		return nil, false
 	}
-	var obj map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &obj); err != nil || obj == nil {
+	obj := map[string]json.RawMessage{}
+	for dec.More() {
+		keyTok, err := dec.Token()
+		if err != nil {
+			return nil, false
+		}
+		key, ok := keyTok.(string)
+		if !ok {
+			return nil, false
+		}
+		if _, exists := obj[key]; exists {
+			return nil, false
+		}
+		var value json.RawMessage
+		if err := dec.Decode(&value); err != nil {
+			return nil, false
+		}
+		obj[key] = value
+	}
+	tok, err = dec.Token()
+	if err != nil || tok != json.Delim('}') {
+		return nil, false
+	}
+	var extra json.RawMessage
+	if err := dec.Decode(&extra); err != io.EOF {
 		return nil, false
 	}
 	return obj, true

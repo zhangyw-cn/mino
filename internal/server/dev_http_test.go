@@ -64,6 +64,14 @@ func TestDevHTTPFetch(t *testing.T) {
 		t.Fatalf("method status %d body %s", res.StatusCode, body)
 	}
 
+	res, body = devJSON(t, http.MethodPost, ts.URL+"/api/dev/http/fetch", "{\"method\":\"GET\\nfake http fetch\",\"url\":\"https://example.com\"}")
+	if res.StatusCode != http.StatusBadRequest || !strings.Contains(body, "方法无效") {
+		t.Fatalf("newline method status %d body %s", res.StatusCode, body)
+	}
+	if strings.Contains(logs.String(), "\nfake http fetch") {
+		t.Fatalf("log injection %q", logs.String())
+	}
+
 	res, body = devJSON(t, http.MethodPost, ts.URL+"/api/dev/http/fetch", strings.Repeat("x", 1<<20+1))
 	if res.StatusCode != http.StatusBadRequest || !strings.Contains(body, "请求无效") {
 		t.Fatalf("oversize status %d body %s", res.StatusCode, body)
@@ -118,7 +126,8 @@ func TestDevHTTPFetch(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("canceled request did not return")
 	}
-	if !strings.Contains(logs.String(), "upstream=0") || !strings.Contains(logs.String(), "host=") {
+	cancelHost := strings.TrimPrefix(holding.URL, "http://")
+	if !strings.Contains(logs.String(), "method=GET host="+cancelHost+" upstream=0") {
 		t.Fatalf("cancel log %q", logs.String())
 	}
 }

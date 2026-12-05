@@ -70,6 +70,7 @@ func TestParse(t *testing.T) {
 		`{"method":"get","url":"https://example.com","body":1}`,
 		`{"method":"get","url":"not a url","headers":[]}`,
 		`{"method":"get","url":"https://example.com","headers":{"X-A":1}}`,
+		`{"method":"GET","url":"https://example.com","headers":{"X-A":"1","X-A":"2"}}`,
 	} {
 		req, apiErr := Parse([]byte(body))
 		if apiErr == nil || apiErr.Status != 400 || apiErr.Message != "请求无效" {

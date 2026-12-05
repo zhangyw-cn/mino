@@ -36,6 +36,8 @@ func TestHTTPDocs(t *testing.T) {
 		"上游请求失败",
 		"上游超时",
 		"不跟随重定向",
+		"Content-Length",
+		"Proxy-Connection",
 	} {
 		if !strings.Contains(httpDoc, text) {
 			t.Errorf("docs/http.md missing %s", text)

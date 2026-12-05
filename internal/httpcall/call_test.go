@@ -205,7 +205,7 @@ func TestDoTimeoutAndCancel(t *testing.T) {
 		t.Fatalf("timeout %s", got.Timeout)
 	}
 	transport, ok := got.Transport.(*http.Transport)
-	if !ok || transport.ResponseHeaderTimeout != 30*time.Second {
+	if !ok || transport.ResponseHeaderTimeout != 30*time.Second || transport.TLSHandshakeTimeout != 30*time.Second {
 		t.Fatal("header timeout")
 	}
 	req, err := http.NewRequest(http.MethodGet, "https://example.com", nil)

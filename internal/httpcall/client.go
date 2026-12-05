@@ -13,6 +13,7 @@ func UpstreamClient() *http.Client {
 		transport = &http.Transport{}
 	}
 	transport.ResponseHeaderTimeout = 30 * time.Second
+	transport.TLSHandshakeTimeout = 30 * time.Second
 	return &http.Client{
 		Timeout:   30 * time.Second,
 		Transport: transport,

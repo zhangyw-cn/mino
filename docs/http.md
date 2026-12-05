@@ -10,7 +10,7 @@
 
 - `method`：去掉首尾空白后只能是 `GET`、`HEAD`、`POST`、`PUT`、`PATCH`、`DELETE`。
 - `url`：去掉首尾空白后必须是带主机的 `http` 或 `https` 绝对地址。可以带端口和查询串。不能带用户信息或片段。本机和局域网地址可以。
-- `headers`：可以不写。写了就是字符串到字符串的对象。`Authorization` 和 `Cookie` 由页面自己提供。
+- `headers`：可以不写。写了就是字符串到字符串的对象。名字按规范形式发给上游，`content-type` 会变成 `Content-Type`。同一个名字写两次无效。不能使用 `Host`、`Content-Length`、`Transfer-Encoding`、`Connection`、`Keep-Alive`、`Upgrade`、`TE`、`Trailer`、`Proxy-Connection`。`Authorization` 和 `Cookie` 由页面自己提供。
 - `body`：可以不写。不写或空字符串表示没有正文。`GET` 和 `HEAD` 不能带非空正文。
 
 ## 响应
