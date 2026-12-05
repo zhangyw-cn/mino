@@ -57,3 +57,34 @@ func TestConfigDocsExplainPortFlag(t *testing.T) {
 		}
 	}
 }
+
+func TestSearchDocsDescribeTheIndex(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", "docs", "search.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(b)
+	for _, want := range []string{
+		"GET /api/fulltext", "fulltext_index", "fulltext_max_file_bytes",
+		"fulltext_max_total_bytes", "ranges", "Ctrl", "bigram",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("docs/search.md missing %q", want)
+		}
+	}
+}
+
+func TestReadmeDocumentsTheSearchView(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", "README.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(b)
+	for _, want := range []string{
+		"Ctrl/Cmd+Shift+F", "全文搜索", "docs/search.md",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("README missing %q", want)
+		}
+	}
+}

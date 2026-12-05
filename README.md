@@ -70,6 +70,9 @@ port = 0
 host = "127.0.0.1"
 ignore = ["archive/**"]
 preview_width = "wide"
+fulltext_index = false
+fulltext_max_file_bytes = 4194304
+fulltext_max_total_bytes = 209715200
 ```
 
 - `name`: workspace name shown in the Command Center
@@ -77,6 +80,9 @@ preview_width = "wide"
 - `host`: listening address
 - `ignore`: additional root-relative glob patterns to exclude
 - `preview_width`: Markdown preview width, `standard` (标宽), `wide` (较宽), or `full` (全宽). Missing or unrecognized values read as `wide`.
+- `fulltext_index`: build a content index for HTML and Markdown, used by the Search view. Saved changes apply immediately
+- `fulltext_max_file_bytes`: largest file indexed; Markdown is capped after rendering to HTML
+- `fulltext_max_total_bytes`: cumulative cap on extracted text
 
 `.mino`, `.git`, `.hg`, `.svn`, and `node_modules` (including nested copies) are always ignored.
 
@@ -86,6 +92,7 @@ preview_width = "wide"
 - **Settings** (设置) is the bottom activity-bar icon. It shares the sidebar slot with Explorer, and only one of those views is visible at a time. The settings sidebar lists 预览, 工作区, and 模型. The main column shows the selected category: preview width, or the workspace fields. Opening settings selects 预览. The icon of the visible view collapses the sidebar; that same icon expands it and returns to the same category. The other icon switches views, and from a collapsed sidebar it also opens the column. Collapse keeps the category and unsaved workspace fields, and shows the file preview again. Switching to Explorer drops the draft. Escape does not close settings. Preview width applies immediately. Name, port, host, and extra ignore patterns are saved into `.mino/config.toml` and apply the next time mino starts. The port field shows the file value; `--port` still wins for the current process. The keys, defaults, and when each value applies are listed in `docs/config.md`. Model connection fields and the HTML script are documented in `docs/llm.md`.
 - **Command Center** (top bar) shows the workspace name. Click it, or press **Ctrl/Cmd+E** or **Ctrl/Cmd+P** (also works while the preview iframe is focused), to open **Quick Open**.
 - **Quick Open** fuzzy-filters by filename. An empty query lists session recents (up to 10). Enter or click opens the file, expands its tree ancestors, and closes the overlay. Escape dismisses it.
+- **Search** (搜索) 是活动栏的第二个图标，快捷键 **Ctrl/Cmd+Shift+F**。它按正文检索 HTML 与 Markdown：输入后 250ms 自动查询，空白分隔的多词是 AND，双引号包起来的是短语。结果按文件分组，显示匹配数与最多 5 条带高亮的上下文行；点文件行展开或收起，点上下文行打开该文件。索引默认关闭，在 设置 > 工作区 > 全文搜索 里开启，保存后立即生效。关闭时面板只显示说明和「在设置里开启」。详见 [docs/search.md](docs/search.md)。
 - **Preview** loads the selected file in an iframe. Clicking the already-open file does not reload it. Markdown-to-Markdown clicks reuse the viewer document and show the new HTML immediately; highlight, formulas, and Mermaid finish after that. Breadcrumbs show the relative path.
 - **Live reload** watches the workspace. Added / removed / changed files update the tree; a change to the open Markdown file refetches in the existing viewer and keeps the previous body until the fully enhanced replacement is ready; a change to the open HTML file reloads the iframe; a removal clears the preview. If the watcher cannot start, a banner asks you to refresh manually.
 - **Same-tab refresh** reopens the file you were previewing. That path is stored in this tab’s `sessionStorage` under `mino-open-path`. A new tab on `/` starts with no file selected.
@@ -115,6 +122,8 @@ Markdown is shown through a sanitized viewer (not a raw executable document). Th
 
 **Only use workspaces you trust.** Previewed HTML files are served from the same origin as the Mino UI and run inside an iframe without a `sandbox` attribute, so they keep access to `localStorage`, cookies, and the same origin's endpoints. That means a previewed page can call `/api/*` (including `/api/raw/*.md` for catalog Markdown source and `/api/html/…` for pre-rendered Markdown HTML) and read any file exposed under `/apps/*`, and it can read or overwrite browser storage belonging to other apps in the same workspace. This is deliberate: sandboxing would break the self-contained apps Mino exists to run, which commonly persist state in `localStorage`. Workspace HTML can ask Mino to perform one outbound text HTTP call; see `docs/http.md`.
 
+The same-origin surface also includes `GET /api/fulltext`: a previewed page can read the visible text of any HTML or Markdown file in the workspace by searching for it. That is the same exposure as `/api/raw/` for Markdown source, so the trust requirement is unchanged.
+
 Allowlisted companion files are served from the same origin under `/apps/` as well. That includes `json` and `wasm` on the allowlist, so treat config or build artifacts in the workspace as readable by any previewed HTML app.
 
 Markdown sanitization is not a security boundary for untrusted files. Only preview Markdown from trusted workspaces.
@@ -128,3 +137,5 @@ As a mitigation against DNS rebinding, requests are rejected with `403` unless t
 HTML apps may load companion files from the workspace through relative URLs (the browser requests `/apps/<dir>/…`). Mino serves a fixed allowlist: `png` `jpg` `jpeg` `gif` `webp` `svg` `ico` `css` `js` `mjs` `woff` `woff2` `ttf` `otf` `json` `wasm`. Paths with a `.`-prefixed segment, ignore matches (including `.git` / `.mino` / `node_modules`), and other extensions 404.
 
 Companion files do not appear in Explorer or Quick Open. Site-root URLs like `/images/x.png` are not mapped onto the workspace. Changing a CSS file that the open HTML references reloads the preview; files only mentioned inside that CSS (for example `url(bg.png)`) do not.
+
+Search covers HTML and Markdown only: `.js`, `.css` and companion assets are never indexed. Markdown is indexed from the prerendered HTML, so bumping the renderer id rebuilds those entries automatically.
