@@ -1,0 +1,161 @@
+package fulltext
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+)
+
+func newTestIndex() *Index {
+	return NewIndex(Limits{MaxFileBytes: 1 << 20, MaxTotalBytes: 1 << 20})
+}
+
+func TestIndexAddChangeRemove(t *testing.T) {
+	x := newTestIndex()
+	x.Upsert("a.md", "sha1", "", false, []string{"hello world"})
+	if got := x.Query(Query("hello")); len(got) != 1 || got[0].Path != "a.md" {
+		t.Fatalf("Query = %+v", got)
+	}
+	x.Upsert("a.md", "sha2", "", false, []string{"goodbye"})
+	if got := x.Query(Query("hello")); len(got) != 0 {
+		t.Fatalf("stale term still hits: %+v", got)
+	}
+	if got := x.Query(Query("goodbye")); len(got) != 1 {
+		t.Fatalf("new term missing: %+v", got)
+	}
+	x.Remove("a.md")
+	if got := x.Query(Query("goodbye")); len(got) != 0 {
+		t.Fatalf("removed doc still hits: %+v", got)
+	}
+	if indexed, _ := x.Stats(); indexed != 0 {
+		t.Fatalf("indexed = %d, want 0", indexed)
+	}
+}
+
+func TestIndexAndAcrossTerms(t *testing.T) {
+	x := newTestIndex()
+	x.Upsert("both.md", "s", "", false, []string{"alpha beta"})
+	x.Upsert("only-alpha.md", "s", "", false, []string{"alpha"})
+	got := x.Query(Query("alpha beta"))
+	if len(got) != 1 || got[0].Path != "both.md" {
+		t.Fatalf("Query = %+v", got)
+	}
+}
+
+func TestIndexPhraseRejectsGap(t *testing.T) {
+	x := newTestIndex()
+	x.Upsert("gap.md", "s", "", false, []string{"bar xx baz"})
+	x.Upsert("exact.md", "s", "", false, []string{"bar baz"})
+	got := x.Query(Query(`"bar baz"`))
+	if len(got) != 1 || got[0].Path != "exact.md" {
+		t.Fatalf("Query = %+v", got)
+	}
+}
+
+func TestIndexBigramRecallIsWide(t *testing.T) {
+	x := newTestIndex()
+	x.Upsert("a.md", "s", "", false, []string{"全文搜索"})
+	if got := x.Query(Query("文搜")); len(got) != 1 {
+		t.Fatalf("known behaviour: 文搜 matches 全文搜索, got %+v", got)
+	}
+}
+
+func TestIndexSnippetRanges(t *testing.T) {
+	x := newTestIndex()
+	x.Upsert("a.md", "s", "", false, []string{"前缀全文搜索后缀"})
+	got := x.Query(Query("全文搜索"))
+	if len(got) != 1 || len(got[0].Snippets) != 1 {
+		t.Fatalf("Query = %+v", got)
+	}
+	sn := got[0].Snippets[0]
+	runes := []rune(sn.Text)
+	for _, r := range sn.Ranges {
+		if r[0] < 0 || r[1] > len(runes) || r[0] >= r[1] {
+			t.Fatalf("range %v out of %d runes", r, len(runes))
+		}
+	}
+	if len(sn.Ranges) != 1 {
+		t.Fatalf("ranges = %v, want the whole 全文搜索 span", sn.Ranges)
+	}
+	if got := string(runes[sn.Ranges[0][0]:sn.Ranges[0][1]]); got != "全文搜索" {
+		t.Fatalf("highlighted = %q", got)
+	}
+}
+
+func TestIndexSnippetRangesUseUTF16(t *testing.T) {
+	x := newTestIndex()
+	x.Upsert("a.md", "s", "", false, []string{"😀全文搜索"})
+	got := x.Query(Query("搜索"))
+	sn := got[0].Snippets[0]
+	// UTF-16 offsets: the emoji is two units, so 搜索 starts at 2+2=4.
+	if len(sn.Ranges) != 1 {
+		t.Fatalf("ranges = %v", sn.Ranges)
+	}
+	if sn.Ranges[0][0] != 4 || sn.Ranges[0][1] != 6 {
+		t.Fatalf("range = %v, want [4 6]", sn.Ranges[0])
+	}
+}
+
+func TestIndexSingleFileTruncated(t *testing.T) {
+	x := newTestIndex()
+	x.Upsert("big.html", "s", "", true, []string{"content"})
+	got := x.Query(Query("content"))
+	if !got[0].Truncated {
+		t.Fatal("truncated flag not returned")
+	}
+}
+
+func TestIndexTotalCap(t *testing.T) {
+	x := NewIndex(Limits{MaxFileBytes: 1 << 20, MaxTotalBytes: 16})
+	x.Upsert("a.md", "s", "", false, []string{"aaaa"})
+	if ok := x.Upsert("b.md", "s", "", false, []string{strings.Repeat("b", 64)}); ok {
+		t.Fatal("second document should exceed the cap")
+	}
+	if _, capped := x.Stats(); !capped {
+		t.Fatal("capped not reported")
+	}
+	if got := x.Skipped(); len(got) != 1 || got[0] != "b.md" {
+		t.Fatalf("Skipped = %v", got)
+	}
+	// Rebuilding a stored document must still work under the cap.
+	if ok := x.Upsert("a.md", "s2", "", false, []string{"cccc"}); !ok {
+		t.Fatal("rebuild of an existing document was rejected")
+	}
+}
+
+func TestIndexResultFileLimit(t *testing.T) {
+	x := newTestIndex()
+	for i := 0; i < 25; i++ {
+		x.Upsert(fmt.Sprintf("f%02d.md", i), "s", "", false, []string{"needle"})
+	}
+	got := x.Query(Query("needle"))
+	if len(got) != 20 {
+		t.Fatalf("len = %d, want 20", len(got))
+	}
+}
+
+func TestIndexSnippetLimit(t *testing.T) {
+	x := newTestIndex()
+	lines := make([]string, 10)
+	for i := range lines {
+		lines[i] = fmt.Sprintf("needle %d", i)
+	}
+	x.Upsert("a.md", "s", "", false, lines)
+	got := x.Query(Query("needle"))
+	if len(got[0].Snippets) != 5 {
+		t.Fatalf("snippets = %d, want 5", len(got[0].Snippets))
+	}
+	if got[0].Matches != 10 {
+		t.Fatalf("matches = %d, want 10", got[0].Matches)
+	}
+}
+
+func TestIndexPathBoost(t *testing.T) {
+	x := newTestIndex()
+	x.Upsert("needle.md", "s", "", false, []string{"needle"})
+	x.Upsert("other.md", "s", "", false, []string{"needle"})
+	got := x.Query(Query("needle"))
+	if len(got) != 2 || got[0].Path != "needle.md" {
+		t.Fatalf("Query order = %+v", got)
+	}
+}
