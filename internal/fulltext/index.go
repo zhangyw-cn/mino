@@ -93,6 +93,7 @@ func (x *Index) Upsert(rel, sha, renderer string, truncated bool, lines []string
 	terms := make(map[string]int32)
 	nbytes := 0
 	for _, line := range lines {
+		// The +1 accounts for the line separator.
 		nbytes += len(line) + 1
 		for term, count := range CountTerms(line) {
 			terms[term] += count
@@ -314,8 +315,9 @@ func pathMatches(rel string, terms map[string]struct{}) bool {
 	return false
 }
 
-// matchLine reports whether every group appears in the line, in order and
-// without gaps, and returns the merged matched ranges.
+// matchLine reports whether every group appears in the line and returns the
+// merged matched ranges. Ordering applies within a group (a phrase must match
+// consecutively); groups are independent and may appear in any order.
 func matchLine(line string, groups [][]string) ([]span, bool) {
 	toks := Scan(line)
 	if len(toks) == 0 {
@@ -375,15 +377,22 @@ func mergeSpans(spans []span) []span {
 	return out
 }
 
-// buildSnippet cuts a window around the matched spans and converts the offsets
-// to UTF-16 code units.
+// buildSnippet cuts a window around the first matched span and converts the
+// offsets to UTF-16 code units. The window is anchored on spans[0] only, so
+// text is at most 2*snippetContext runes plus the hit itself and the two
+// ellipses, even when the same line holds hits far apart. Spans outside the
+// window are dropped; the ones straddling an edge are clipped so no range can
+// point outside Text.
 func buildSnippet(line string, spans []span) Snippet {
+	if len(spans) == 0 {
+		return Snippet{}
+	}
 	runes := []rune(line)
 	ws := spans[0].Start - snippetContext
 	if ws < 0 {
 		ws = 0
 	}
-	we := spans[len(spans)-1].End + snippetContext
+	we := spans[0].End + snippetContext
 	if we > len(runes) {
 		we = len(runes)
 	}
@@ -414,18 +423,19 @@ func buildSnippet(line string, spans []span) Snippet {
 
 	ranges := make([][2]int, 0, len(spans))
 	for _, s := range spans {
-		start := s.Start - ws + prefix
-		end := s.End - ws + prefix
-		if start < 0 {
-			start = 0
+		// Clip the span to the window; drop it entirely if it falls outside.
+		start := s.Start
+		if start < ws {
+			start = ws
 		}
-		if end > len(out) {
-			end = len(out)
+		end := s.End
+		if end > we {
+			end = we
 		}
 		if end <= start {
 			continue
 		}
-		ranges = append(ranges, [2]int{offsets[start], offsets[end]})
+		ranges = append(ranges, [2]int{offsets[start-ws+prefix], offsets[end-ws+prefix]})
 	}
 	return Snippet{Text: string(out), Ranges: ranges}
 }

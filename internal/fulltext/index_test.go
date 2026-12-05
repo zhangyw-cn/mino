@@ -134,6 +134,67 @@ func TestIndexResultFileLimit(t *testing.T) {
 	}
 }
 
+func TestIndexReplaceAccountsForOldBytes(t *testing.T) {
+	// Each document below counts as 5 bytes: len("aaaa")+1 for the separator.
+	x := NewIndex(Limits{MaxFileBytes: 1 << 20, MaxTotalBytes: 6})
+	if ok := x.Upsert("a.md", "sha1", "", false, []string{"aaaa"}); !ok {
+		t.Fatal("first upsert rejected")
+	}
+	// Replacing must discount the old 5 bytes: a naive sum would be 10 > 6.
+	if ok := x.Upsert("a.md", "sha2", "", false, []string{"bbbb"}); !ok {
+		t.Fatal("second upsert rejected: old bytes not subtracted")
+	}
+	got := x.Query(Query("bbbb"))
+	if len(got) != 1 || got[0].Path != "a.md" {
+		t.Fatalf("Query = %+v", got)
+	}
+}
+
+func TestIndexRemoveReleasesBytes(t *testing.T) {
+	// Each document below counts as 5 bytes: len("aaaa")+1 for the separator.
+	x := NewIndex(Limits{MaxFileBytes: 1 << 20, MaxTotalBytes: 6})
+	if ok := x.Upsert("a.md", "sha1", "", false, []string{"aaaa"}); !ok {
+		t.Fatal("first upsert rejected")
+	}
+	x.Remove("a.md")
+	// Without the release in removeLocked, total stays at 5 and 5+5 > 6.
+	if ok := x.Upsert("b.md", "sha1", "", false, []string{"aaaa"}); !ok {
+		t.Fatal("upsert after remove rejected: bytes not released")
+	}
+	if got := x.Query(Query("aaaa")); len(got) != 1 || got[0].Path != "b.md" {
+		t.Fatalf("Query = %+v", got)
+	}
+}
+
+func TestIndexSnippetLengthCapped(t *testing.T) {
+	// Two hits far apart on one line must not widen the window to the whole line.
+	// The padding is punctuation so the two "needle" runs stay separate tokens.
+	x := newTestIndex()
+	line := "needle" + strings.Repeat("-", 600) + "needle"
+	x.Upsert("a.md", "s", "", false, []string{line})
+	got := x.Query(Query("needle"))
+	if len(got) != 1 || len(got[0].Snippets) != 1 {
+		t.Fatalf("Query = %+v", got)
+	}
+	sn := got[0].Snippets[0]
+	runes := []rune(sn.Text)
+	// 40 + hit(6) + 40, plus at most two ellipses.
+	if len(runes) > 2*snippetContext+6+2 {
+		t.Fatalf("snippet length = %d runes, want <= %d", len(runes), 2*snippetContext+6+2)
+	}
+	if len(sn.Ranges) != 1 {
+		t.Fatalf("ranges = %v, want only the first hit", sn.Ranges)
+	}
+	if s := string(runes[sn.Ranges[0][0]:sn.Ranges[0][1]]); s != "needle" {
+		t.Fatalf("highlighted = %q", s)
+	}
+	for _, r := range sn.Ranges {
+		if r[0] < 0 || r[1] > len(runes) || r[0] >= r[1] {
+			t.Fatalf("range %v out of %d runes", r, len(runes))
+		}
+	}
+}
+
 func TestIndexSnippetLimit(t *testing.T) {
 	x := newTestIndex()
 	lines := make([]string, 10)
