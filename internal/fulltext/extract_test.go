@@ -58,3 +58,16 @@ func TestExtractEmpty(t *testing.T) {
 		t.Fatalf("Extract = %v, want empty", got)
 	}
 }
+
+func TestExtractSurvivesBrokenMarkup(t *testing.T) {
+	// The parser builds a best-effort tree; text is still recovered.
+	src := []byte("<p>before<div><span>after</p></div></span><<<>")
+	got := Extract(src)
+	if len(got) == 0 {
+		t.Fatal("Extract returned nothing for broken markup")
+	}
+	joined := strings.Join(got, " | ")
+	if !strings.Contains(joined, "before") || !strings.Contains(joined, "after") {
+		t.Fatalf("Extract = %q, want both before and after", joined)
+	}
+}
