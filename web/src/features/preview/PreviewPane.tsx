@@ -17,6 +17,7 @@ import {
 } from "../../lib/preview-session";
 import { previewWidthMessage, type PreviewWidth } from "../../lib/preview-width";
 import { isQuickOpenHotkey } from "../quick-open/QuickOpen";
+import { isSearchHotkey } from "../search/SearchPane";
 import {
   catalogSourceURL,
   loadedPreviewPath,
@@ -39,11 +40,13 @@ export type PreviewPaneProps = {
   onIframeRef?: (iframe: HTMLIFrameElement | null) => void;
   /** Open Quick Open when Ctrl/Cmd+E|P is pressed inside the same-origin preview iframe. */
   onQuickOpenHotkey?: () => void;
+  /** Open the search view when Ctrl/Cmd+Shift+F is pressed inside the same-origin preview iframe. */
+  onSearchHotkey?: () => void;
 };
 
 export const PreviewPane = forwardRef<PreviewPaneHandle, PreviewPaneProps>(
   function PreviewPane(
-    { openSignal, previewWidth, onIframeRef, onQuickOpenHotkey },
+    { openSignal, previewWidth, onIframeRef, onQuickOpenHotkey, onSearchHotkey },
     ref,
   ) {
     const iframeRef = useRef<HTMLIFrameElement>(null);
@@ -239,16 +242,23 @@ export const PreviewPane = forwardRef<PreviewPaneHandle, PreviewPaneProps>(
 
     const onQuickOpenHotkeyRef = useRef(onQuickOpenHotkey);
     onQuickOpenHotkeyRef.current = onQuickOpenHotkey;
+    const onSearchHotkeyRef = useRef(onSearchHotkey);
+    onSearchHotkeyRef.current = onSearchHotkey;
     const previewKeyCleanupRef = useRef<(() => void) | null>(null);
 
     const bindPreviewHotkeys = useCallback(() => {
       previewKeyCleanupRef.current?.();
       previewKeyCleanupRef.current = null;
-      if (!onQuickOpenHotkeyRef.current) return;
+      if (!onQuickOpenHotkeyRef.current && !onSearchHotkeyRef.current) return;
       try {
         const doc = iframeRef.current?.contentDocument;
         if (!doc) return;
         const onKeyDown = (event: KeyboardEvent) => {
+          if (isSearchHotkey(event)) {
+            event.preventDefault();
+            onSearchHotkeyRef.current?.();
+            return;
+          }
           if (!isQuickOpenHotkey(event)) return;
           event.preventDefault();
           onQuickOpenHotkeyRef.current?.();

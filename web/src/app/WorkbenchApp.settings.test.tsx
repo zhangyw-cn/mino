@@ -104,11 +104,12 @@ describe("Workbench settings", () => {
     const view = render(<WorkbenchApp />);
     const activity = view.getByRole("navigation", { name: "Activity" });
     const activityButtons = within(activity).getAllByRole("button");
-    expect(activityButtons).toHaveLength(2);
+    expect(activityButtons).toHaveLength(3);
     expect(activityButtons[0]).toHaveAccessibleName("Explorer");
-    expect(activityButtons[1]).toHaveAccessibleName("设置");
+    expect(activityButtons[1]).toHaveAccessibleName("搜索");
+    expect(activityButtons[2]).toHaveAccessibleName("设置");
     expect(
-      activityButtons[0].compareDocumentPosition(activityButtons[1]) &
+      activityButtons[0].compareDocumentPosition(activityButtons[2]) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
 

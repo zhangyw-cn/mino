@@ -26,8 +26,9 @@ describe("PreviewPane", () => {
     );
   });
 
-  it("binds Quick Open hotkeys on same-origin iframe load", async () => {
+  it("binds Quick Open and search hotkeys on same-origin iframe load", async () => {
     const onQuickOpenHotkey = vi.fn();
+    const onSearchHotkey = vi.fn();
     const listeners = new Map<string, EventListener>();
     const fakeDoc = {
       addEventListener(type: string, listener: EventListener) {
@@ -55,6 +56,7 @@ describe("PreviewPane", () => {
         openSignal={signal}
         previewWidth="wide"
         onQuickOpenHotkey={onQuickOpenHotkey}
+        onSearchHotkey={onSearchHotkey}
         onIframeRef={(node) => {
           if (node) {
             Object.defineProperty(node, "contentDocument", {
@@ -83,6 +85,18 @@ describe("PreviewPane", () => {
       cancelable: true,
     });
     keydown?.(event);
+    expect(onQuickOpenHotkey).toHaveBeenCalledTimes(1);
+    expect(onSearchHotkey).not.toHaveBeenCalled();
+
+    const searchEvent = new KeyboardEvent("keydown", {
+      key: "F",
+      ctrlKey: true,
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    keydown?.(searchEvent);
+    expect(onSearchHotkey).toHaveBeenCalledTimes(1);
     expect(onQuickOpenHotkey).toHaveBeenCalledTimes(1);
   });
 });

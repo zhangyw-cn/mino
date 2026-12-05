@@ -7,6 +7,7 @@ import {
   type PreviewPaneHandle,
 } from "../features/preview/PreviewPane";
 import { QuickOpen, isQuickOpenHotkey } from "../features/quick-open/QuickOpen";
+import { SearchPane, isSearchHotkey } from "../features/search/SearchPane";
 import { SettingsCategoryList } from "../features/settings/SettingsCategoryList";
 import { SettingsDetail } from "../features/settings/SettingsDetail";
 import { SettingsSession, type WorkspaceSave } from "../features/settings/SettingsSession";
@@ -60,6 +61,8 @@ export type WorkbenchAppProps = {
 export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
   const commandCenterRef = useRef<HTMLButtonElement>(null);
   const explorerButtonRef = useRef<HTMLButtonElement>(null);
+  const searchButtonRef = useRef<HTMLButtonElement>(null);
+  const searchPaneRef = useRef<HTMLDivElement>(null);
   const settingsButtonRef = useRef<HTMLButtonElement>(null);
   const settingsPageRef = useRef<HTMLDivElement>(null);
   const sidebarRef = useRef<HTMLElement>(null);
@@ -87,7 +90,15 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
   const [configError, setConfigError] = useState<string | null>(null);
   const [llm, setLLM] = useState<LLMSettings | null>(null);
   const [llmError, setLLMError] = useState<string | null>(null);
-  const [sidebarView, setSidebarView] = useState<"explorer" | "settings">("explorer");
+  const [sidebarView, setSidebarView] = useState<"explorer" | "search" | "settings">("explorer");
+  const [fulltextEnabled, setFulltextEnabled] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchFocusToken, setSearchFocusToken] = useState(0);
+  const [settingsFocus, setSettingsFocus] = useState<{
+    category: "preview" | "workspace" | "model";
+    field: string;
+    nonce: number;
+  } | null>(null);
   const widthRequest = useRef(0);
   const loadRequest = useRef(0);
   const saveRequest = useRef(0);
@@ -165,6 +176,7 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
         const name = meta.name || "mino";
         setWorkspaceName(name);
         setWatchEnabled(meta.watchEnabled);
+        setFulltextEnabled(meta.fulltext === true);
         document.title = `${name} · mino`;
       })
       .catch((error) => {
@@ -217,6 +229,7 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
     const cfg = await patchConfig(body);
     if (saveRequest.current !== request) return;
     setWorkspace(cfg);
+    setFulltextEnabled(cfg.fulltextIndex);
   }, []);
 
   const loadLLM = useCallback(async () => {
@@ -349,7 +362,7 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
   }, []);
 
   const showView = useCallback(
-    (view: "explorer" | "settings") => {
+    (view: "explorer" | "search" | "settings") => {
       if (sidebarView === view && !sidebarCollapsed) {
         setSidebarCollapsed(true);
         return;
@@ -360,11 +373,36 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
         }
         void loadLLM();
       }
+      if (view === "search" && sidebarView !== "search") {
+        setSearchFocusToken((token) => token + 1);
+      }
       setSidebarView(view);
       setSidebarCollapsed(false);
     },
     [loadConfig, loadLLM, sidebarCollapsed, sidebarView, workspace],
   );
+
+  const revealSearch = useCallback(() => {
+    setSearchFocusToken((token) => token + 1);
+    setSidebarView("search");
+    setSidebarCollapsed(false);
+  }, []);
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (!isSearchHotkey(event)) return;
+      event.preventDefault();
+      if (sidebarView === "search" && !sidebarCollapsed) {
+        const box = searchPaneRef.current?.contains(document.activeElement) ?? false;
+        setSidebarCollapsed(true);
+        if (box) searchButtonRef.current?.focus();
+        return;
+      }
+      revealSearch();
+    }
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => document.removeEventListener("keydown", onKeyDown, true);
+  }, [revealSearch, sidebarCollapsed, sidebarView]);
 
   const getPreviewWindow = useCallback(
     () => previewIframeRef.current?.contentWindow ?? null,
@@ -437,6 +475,7 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
 
       <SettingsSession
         active={sidebarView === "settings"}
+        focusRequest={settingsFocus}
         workspace={workspace}
         loadError={configError}
         onRetry={() => void loadConfig()}
@@ -464,6 +503,18 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
               <Icon name="explorer" size={20} />
             </button>
             <button
+              ref={searchButtonRef}
+              type="button"
+              className={activityButtonClass(sidebarView === "search" && !sidebarCollapsed)}
+              aria-label="搜索"
+              aria-controls="sidebar"
+              aria-expanded={sidebarView === "search" && !sidebarCollapsed}
+              title="搜索（Ctrl+Shift+F）"
+              onClick={() => showView("search")}
+            >
+              <Icon name="search" size={20} />
+            </button>
+            <button
               ref={settingsButtonRef}
               type="button"
               className={`mt-auto ${activityButtonClass(sidebarView === "settings" && !sidebarCollapsed)}`}
@@ -483,12 +534,16 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
             className={`flex h-full min-h-0 flex-col overflow-hidden border-r border-split bg-subtle ${
               sidebarCollapsed ? "invisible w-0 border-r-0 p-0" : "min-w-0"
             }`}
-            aria-label={sidebarView === "settings" ? "设置" : "Explorer"}
+            aria-label={
+              sidebarView === "settings" ? "设置" : sidebarView === "search" ? "搜索" : "Explorer"
+            }
             aria-hidden={sidebarCollapsed}
             inert={sidebarCollapsed}
           >
             <div className="flex h-header shrink-0 items-center justify-between px-2 text-caption font-semibold uppercase tracking-[0.04em] text-muted">
-              <span>{sidebarView === "settings" ? "设置" : "Explorer"}</span>
+              <span>
+                {sidebarView === "settings" ? "设置" : sidebarView === "search" ? "搜索" : "Explorer"}
+              </span>
               {sidebarView === "explorer" ? (
                 <div className="flex items-center">
                   <button
@@ -533,6 +588,24 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
             <div className="min-h-0 flex-1 overflow-y-auto">
               {sidebarView === "settings" ? (
                 <SettingsCategoryList />
+              ) : sidebarView === "search" ? (
+                <div ref={searchPaneRef} className="flex h-full min-h-0 flex-col">
+                  <SearchPane
+                    enabled={fulltextEnabled}
+                    focusToken={searchFocusToken}
+                    query={searchQuery}
+                    onQueryChange={setSearchQuery}
+                    onOpenPath={handleOpenPath}
+                    onEnable={() => {
+                      setSettingsFocus({
+                        category: "workspace",
+                        field: "fulltext-index",
+                        nonce: Date.now(),
+                      });
+                      showView("settings");
+                    }}
+                  />
+                </div>
               ) : (
                 <nav className="pb-4" aria-label="File tree">
                   <ExplorerTree
@@ -570,6 +643,7 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
                   openSignal={openSignal}
                   previewWidth={previewWidth}
                   onQuickOpenHotkey={openQuickOpen}
+                  onSearchHotkey={revealSearch}
                   onIframeRef={(node) => {
                     previewIframeRef.current = node;
                   }}
