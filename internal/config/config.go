@@ -12,12 +12,29 @@ import (
 	"github.com/bmatcuk/doublestar/v4"
 )
 
+// Defaults for the three full-text index keys.
+const (
+	DefaultFulltextMaxFileBytes  int64 = 4 << 20   // 4 MiB
+	DefaultFulltextMaxTotalBytes int64 = 200 << 20 // 200 MiB
+)
+
+const (
+	minFulltextMaxFileBytes  int64 = 65536
+	maxFulltextMaxFileBytes  int64 = 268435456
+	minFulltextMaxTotalBytes int64 = 1048576
+	maxFulltextMaxTotalBytes int64 = 4294967296
+)
+
 type Config struct {
 	Name         string   `toml:"name"`
 	Port         int      `toml:"port"`
 	Host         string   `toml:"host"`
 	Ignore       []string `toml:"ignore"`
 	PreviewWidth string   `toml:"preview_width"`
+
+	FulltextIndex         bool  `toml:"fulltext_index"`
+	FulltextMaxFileBytes  int64 `toml:"fulltext_max_file_bytes"`
+	FulltextMaxTotalBytes int64 `toml:"fulltext_max_total_bytes"`
 }
 
 type Patch struct {
@@ -26,6 +43,10 @@ type Patch struct {
 	Host         *string
 	Ignore       *[]string
 	PreviewWidth *string
+
+	FulltextIndex         *bool
+	FulltextMaxFileBytes  *int64
+	FulltextMaxTotalBytes *int64
 }
 
 type Error struct {
@@ -59,7 +80,9 @@ func Apply(root string, patch Patch) (Config, error) {
 		applyLocked()
 	}
 
-	if patch.Name == nil && patch.Port == nil && patch.Host == nil && patch.Ignore == nil && patch.PreviewWidth == nil {
+	if patch.Name == nil && patch.Port == nil && patch.Host == nil && patch.Ignore == nil &&
+		patch.PreviewWidth == nil && patch.FulltextIndex == nil &&
+		patch.FulltextMaxFileBytes == nil && patch.FulltextMaxTotalBytes == nil {
 		return Config{}, fieldError("没有要保存的字段")
 	}
 	cfg, err := load(root)
@@ -108,6 +131,23 @@ func Apply(root string, patch Patch) (Config, error) {
 			return Config{}, fieldError("预览宽度无效")
 		}
 	}
+	if patch.FulltextIndex != nil {
+		cfg.FulltextIndex = *patch.FulltextIndex
+	}
+	if patch.FulltextMaxFileBytes != nil {
+		v := *patch.FulltextMaxFileBytes
+		if v < minFulltextMaxFileBytes || v > maxFulltextMaxFileBytes {
+			return Config{}, fieldError("单文件索引上限须为 65536 到 268435456 的整数")
+		}
+		cfg.FulltextMaxFileBytes = v
+	}
+	if patch.FulltextMaxTotalBytes != nil {
+		v := *patch.FulltextMaxTotalBytes
+		if v < minFulltextMaxTotalBytes || v > maxFulltextMaxTotalBytes {
+			return Config{}, fieldError("索引总量上限须为 1048576 到 4294967296 的整数")
+		}
+		cfg.FulltextMaxTotalBytes = v
+	}
 	if err := save(root, cfg); err != nil {
 		return Config{}, &Error{Status: 500, Message: "无法写入配置"}
 	}
@@ -152,6 +192,10 @@ func defaultConfig(root string) Config {
 		Host:         "127.0.0.1",
 		Ignore:       nil,
 		PreviewWidth: "wide",
+
+		FulltextIndex:         false,
+		FulltextMaxFileBytes:  DefaultFulltextMaxFileBytes,
+		FulltextMaxTotalBytes: DefaultFulltextMaxTotalBytes,
 	}
 }
 
@@ -193,6 +237,12 @@ func load(root string) (Config, error) {
 	case "standard", "wide", "full":
 	default:
 		cfg.PreviewWidth = "wide"
+	}
+	if cfg.FulltextMaxFileBytes < minFulltextMaxFileBytes || cfg.FulltextMaxFileBytes > maxFulltextMaxFileBytes {
+		cfg.FulltextMaxFileBytes = DefaultFulltextMaxFileBytes
+	}
+	if cfg.FulltextMaxTotalBytes < minFulltextMaxTotalBytes || cfg.FulltextMaxTotalBytes > maxFulltextMaxTotalBytes {
+		cfg.FulltextMaxTotalBytes = DefaultFulltextMaxTotalBytes
 	}
 	return cfg, nil
 }

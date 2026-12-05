@@ -149,6 +149,10 @@ type configJSON struct {
 	Host         string   `json:"host"`
 	Ignore       []string `json:"ignore"`
 	PreviewWidth string   `json:"previewWidth"`
+
+	FulltextIndex         bool  `json:"fulltextIndex"`
+	FulltextMaxFileBytes  int64 `json:"fulltextMaxFileBytes"`
+	FulltextMaxTotalBytes int64 `json:"fulltextMaxTotalBytes"`
 }
 
 func configBody(cfg config.Config) configJSON {
@@ -162,6 +166,10 @@ func configBody(cfg config.Config) configJSON {
 		Host:         cfg.Host,
 		Ignore:       ignore,
 		PreviewWidth: cfg.PreviewWidth,
+
+		FulltextIndex:         cfg.FulltextIndex,
+		FulltextMaxFileBytes:  cfg.FulltextMaxFileBytes,
+		FulltextMaxTotalBytes: cfg.FulltextMaxTotalBytes,
 	}
 }
 
@@ -189,6 +197,10 @@ func (s *Server) patchConfig(w http.ResponseWriter, r *http.Request) {
 		Host         *string   `json:"host"`
 		Ignore       *[]string `json:"ignore"`
 		PreviewWidth *string   `json:"previewWidth"`
+
+		FulltextIndex         *bool  `json:"fulltextIndex"`
+		FulltextMaxFileBytes  *int64 `json:"fulltextMaxFileBytes"`
+		FulltextMaxTotalBytes *int64 `json:"fulltextMaxTotalBytes"`
 	}
 	dec := json.NewDecoder(r.Body)
 	if err := dec.Decode(&body); err != nil {
@@ -205,6 +217,10 @@ func (s *Server) patchConfig(w http.ResponseWriter, r *http.Request) {
 		Host:         body.Host,
 		Ignore:       body.Ignore,
 		PreviewWidth: body.PreviewWidth,
+
+		FulltextIndex:         body.FulltextIndex,
+		FulltextMaxFileBytes:  body.FulltextMaxFileBytes,
+		FulltextMaxTotalBytes: body.FulltextMaxTotalBytes,
 	})
 	if err != nil {
 		var cerr *config.Error

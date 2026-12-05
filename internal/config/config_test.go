@@ -320,3 +320,74 @@ func writeConfig(t *testing.T, content string) string {
 	}
 	return root
 }
+
+func TestFulltextDefaults(t *testing.T) {
+	root := t.TempDir()
+	cfg, err := config.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.FulltextIndex {
+		t.Fatal("fulltext_index must default to false")
+	}
+	if cfg.FulltextMaxFileBytes != config.DefaultFulltextMaxFileBytes {
+		t.Fatalf("max file bytes = %d", cfg.FulltextMaxFileBytes)
+	}
+	if cfg.FulltextMaxTotalBytes != config.DefaultFulltextMaxTotalBytes {
+		t.Fatalf("max total bytes = %d", cfg.FulltextMaxTotalBytes)
+	}
+	path := filepath.Join(root, ".mino", "config.toml")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"fulltext_index", "fulltext_max_file_bytes", "fulltext_max_total_bytes"} {
+		if !strings.Contains(string(data), key) {
+			t.Errorf("default config.toml missing %q", key)
+		}
+	}
+}
+
+func TestFulltextPatchAndValidation(t *testing.T) {
+	root := t.TempDir()
+	if _, err := config.Load(root); err != nil {
+		t.Fatal(err)
+	}
+	on := true
+	cfg, err := config.Apply(root, config.Patch{FulltextIndex: &on})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.FulltextIndex {
+		t.Fatal("fulltext_index not applied")
+	}
+	// Unrelated fields keep their values.
+	if cfg.Host != "127.0.0.1" || cfg.PreviewWidth != "wide" {
+		t.Fatalf("cfg = %+v", cfg)
+	}
+
+	tooSmall := int64(1024)
+	if _, err := config.Apply(root, config.Patch{FulltextMaxFileBytes: &tooSmall}); err == nil {
+		t.Fatal("expected a validation error")
+	} else if !strings.Contains(err.Error(), "65536") {
+		t.Fatalf("error = %v", err)
+	}
+
+	tooBig := int64(1 << 40)
+	if _, err := config.Apply(root, config.Patch{FulltextMaxTotalBytes: &tooBig}); err == nil {
+		t.Fatal("expected a validation error")
+	} else if !strings.Contains(err.Error(), "1048576") {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestFulltextOnlyPatchIsNotAnEmptyPatch(t *testing.T) {
+	root := t.TempDir()
+	if _, err := config.Load(root); err != nil {
+		t.Fatal(err)
+	}
+	off := false
+	if _, err := config.Apply(root, config.Patch{FulltextIndex: &off}); err != nil {
+		t.Fatalf("fulltext-only patch rejected: %v", err)
+	}
+}
