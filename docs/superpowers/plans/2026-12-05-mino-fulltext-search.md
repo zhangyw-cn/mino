@@ -87,14 +87,24 @@ func TestTermsMixedRun(t *testing.T) {
 
 func TestScanOffsets(t *testing.T) {
 	toks := Scan("全文搜索")
-	if len(toks) != 3 {
-		t.Fatalf("len = %d, want 3", len(toks))
+	wantTerms := []string{"全文", "文搜", "搜索"}
+	if len(toks) != len(wantTerms) {
+		t.Fatalf("len = %d, want %d", len(toks), len(wantTerms))
 	}
-	if toks[0].Term != "全文" || toks[0].Start != 0 || toks[0].End != 2 {
-		t.Fatalf("tok0 = %+v", toks[0])
+	for i, want := range wantTerms {
+		if toks[i].Term != want || toks[i].Start != i || toks[i].End != i+2 {
+			t.Fatalf("tok%d = %+v, want %s at [%d,%d)", i, toks[i], want, i, i+2)
+		}
 	}
-	if toks[1].Term != "文搜" || toks[1].Start != 1 {
-		t.Fatalf("tok1 = %+v", toks[1])
+
+	latin := Scan("Hello")
+	if len(latin) != 1 || latin[0].Term != "hello" || latin[0].Start != 0 || latin[0].End != 5 {
+		t.Fatalf("latin = %+v", latin)
+	}
+
+	single := Scan("搜")
+	if len(single) != 1 || single[0].Term != "搜" || single[0].Start != 0 || single[0].End != 1 {
+		t.Fatalf("single = %+v", single)
 	}
 }
 
@@ -126,6 +136,20 @@ func TestQueryKeepsCJKOrder(t *testing.T) {
 	want := []string{"全文", "文搜", "搜索"}
 	if !slices.Equal(got[0], want) {
 		t.Fatalf("group = %v, want %v in original order", got[0], want)
+	}
+}
+
+func TestQueryKeepsRepeatedTerms(t *testing.T) {
+	// A phrase must keep every term so "ab ab cd" only matches that exact run.
+	want := [][]string{{"全文", "文全", "全文"}}
+	if got := Query(`"全文全文"`); len(got) != 1 || !slices.Equal(got[0], want[0]) {
+		t.Fatalf("Query = %v, want %v", got, want)
+	}
+	if got := Query(`"ab ab cd"`); len(got) != 1 || !slices.Equal(got[0], []string{"ab", "ab", "cd"}) {
+		t.Fatalf("Query = %v", got)
+	}
+	if got := Query("ab ab"); len(got) != 2 || !slices.Equal(got[0], []string{"ab"}) || !slices.Equal(got[1], []string{"ab"}) {
+		t.Fatalf("unquoted duplicates = %v", got)
 	}
 }
 
@@ -164,6 +188,7 @@ Expected: 编译失败，`undefined: Terms`（包里还没有这个文件）。
 package fulltext
 
 import (
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -219,17 +244,9 @@ func Scan(text string) []Token {
 
 // Terms returns the distinct terms of text in lexicographic order.
 func Terms(text string) []string {
-	seen := make(map[string]struct{})
-	out := make([]string, 0, 8)
-	for _, tok := range Scan(text) {
-		if _, ok := seen[tok.Term]; ok {
-			continue
-		}
-		seen[tok.Term] = struct{}{}
-		out = append(out, tok.Term)
-	}
+	out := termsKeepOrder(text)
 	sort.Strings(out)
-	return out
+	return slices.Compact(out)
 }
 
 // CountTerms returns how often each term occurs in text.
@@ -241,16 +258,11 @@ func CountTerms(text string) map[string]int32 {
 	return out
 }
 
-// termsInOrder is Terms without the sort: phrase groups must keep the order the
-// caller wrote.
-func termsInOrder(text string) []string {
-	seen := make(map[string]struct{})
+// termsKeepOrder is Terms without the sort or the dedupe: phrase groups must
+// keep every term, in the order the caller wrote it.
+func termsKeepOrder(text string) []string {
 	out := make([]string, 0, 8)
 	for _, tok := range Scan(text) {
-		if _, ok := seen[tok.Term]; ok {
-			continue
-		}
-		seen[tok.Term] = struct{}{}
 		out = append(out, tok.Term)
 	}
 	return out
@@ -277,7 +289,7 @@ func Query(q string) [][]string {
 				i++
 				continue
 			}
-			if terms := termsInOrder(string(runes[i+1 : j])); len(terms) > 0 {
+			if terms := termsKeepOrder(string(runes[i+1 : j])); len(terms) > 0 {
 				groups = append(groups, terms)
 			}
 			i = j + 1
@@ -287,7 +299,7 @@ func Query(q string) [][]string {
 		for j < len(runes) && !unicode.IsSpace(runes[j]) && runes[j] != '"' {
 			j++
 		}
-		if terms := termsInOrder(string(runes[i:j])); len(terms) > 0 {
+		if terms := termsKeepOrder(string(runes[i:j])); len(terms) > 0 {
 			groups = append(groups, terms)
 		}
 		i = j
