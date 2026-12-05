@@ -120,7 +120,7 @@ func Extract(src []byte) []string
 - 断行标签：`br`、`p`、`div`、`li`、`tr`、`td`、`th`、`table`、`ul`、`ol`、`dl`、`dt`、`dd`、`pre`、`blockquote`、`h1`–`h6`、`section`、`article`、`header`、`footer`、`nav`、`aside`、`main`、`figure`、`figcaption`、`hr`。
 - 文本节点里的 `\u00a0` 视作普通空格；连续空白（含换行、制表）合并成一个空格；结果行首尾去空白。
 - HTML 实体由 `x/net/html` 解码，不需要手动处理 `&amp;` 之类。
-- 解析失败（非法字节）时退化为"按标签剥除后的纯文本"，不返回错误：索引宁可粗糙，也不要因为一个坏文件让整次构建失败。
+- `x/net/html` 的解析器是容错的：畸形标签与非法字节都会得到一棵尽力而为的树，文本仍能取回。因此不做"解析失败"分支，也不写第二套剥标签逻辑；万一将来从 reader 读入时出错，返回空行而不是 panic。
 
 `<pre>` 内部的换行**保留**（代码块按行切），其它块内部的换行合并。
 

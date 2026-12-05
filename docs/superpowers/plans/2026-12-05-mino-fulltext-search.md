@@ -448,7 +448,10 @@ type extractor struct {
 func Extract(src []byte) []string {
 	doc, err := html.Parse(bytes.NewReader(src))
 	if err != nil {
-		return crudeText(src)
+		// x/net/html builds a best-effort tree, so this is unreachable for a
+		// byte slice; keep the guard so a future reader-based caller degrades
+		// instead of panicking.
+		return nil
 	}
 	ex := &extractor{}
 	ex.walk(doc)
@@ -511,31 +514,6 @@ func (e *extractor) flush() {
 	}
 }
 
-// crudeText is the fallback for bytes the HTML parser cannot handle: strip
-// everything between angle brackets and keep the rest.
-func crudeText(src []byte) []string {
-	var b strings.Builder
-	depth := 0
-	for _, r := range string(src) {
-		switch {
-		case r == '<':
-			depth++
-		case r == '>':
-			if depth > 0 {
-				depth--
-			}
-		case depth == 0:
-			b.WriteRune(r)
-		}
-	}
-	out := make([]string, 0, 8)
-	for _, line := range strings.Split(b.String(), "\n") {
-		if line = strings.Join(strings.Fields(line), " "); line != "" {
-			out = append(out, line)
-		}
-	}
-	return out
-}
 ```
 
 - [ ] **Step 4: 拉平依赖并跑测试**
