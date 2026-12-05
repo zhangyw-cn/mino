@@ -911,6 +911,135 @@ func TestServiceRemovalDuringExtract(t *testing.T) {
 	}
 }
 
+// TestServiceWarmDoesNotResurrectRemovedShard pins the third writer into the
+// index: warm. drop and store1 are serialized by the per-rel lock, but warm used
+// to Upsert shards without it, so a removal that landed after warm's catalog
+// snapshot (or after isFresh read the file) was simply overwritten: the entry
+// came back for a path the catalog no longer had, nothing would ever drop it
+// again, and Indexed ended up above Total until restart.
+//
+// The interleaving is deterministic. A gating renderer parks the warm pass
+// inside isFresh for doc.md — after the source has been hashed, so the
+// freshness check is already known to pass, and before the Upsert commits. The
+// removal is delivered there and the pass is only released once the removal is
+// known to have either finished (no lock: the defect) or parked on the per-rel
+// lock (fixed). The single timed element below only distinguishes those two
+// cases; no assertion depends on it, and with the fix the drop physically
+// cannot complete while warm holds the lock.
+func TestServiceWarmDoesNotResurrectRemovedShard(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "doc.md", mdDocV1)
+	writeFile(t, root, "keep.md", "# 保留\n\n另一篇文档。\n")
+
+	cat := catalog.New(root, mustMatcher(t))
+	if err := cat.Scan(); err != nil {
+		t.Fatal(err)
+	}
+
+	ren := &gatingRenderer{
+		inner:   prerender.NewMarkdownRenderer(),
+		parkOn:  "doc.md",
+		parked:  make(chan struct{}, 1),
+		release: make(chan struct{}),
+	}
+	pre := prerender.NewService(root, cat, prerender.NewRegistry(ren), 1)
+	t.Cleanup(pre.Close)
+
+	// First generation: builds both documents so their shards exist on disk.
+	first := fulltext.NewService(root, cat, pre)
+	t.Cleanup(first.Close)
+	first.Configure(fulltext.Settings{Enabled: true, MaxFileBytes: 4 << 20, MaxTotalBytes: 64 << 20})
+	eventually(t, "initial build", func() bool { return first.Query("").Indexed == 2 })
+	first.Close()
+
+	// Second generation warms from the shards those builds left behind, and its
+	// warm pass is the one that parks.
+	svc := fulltext.NewService(root, cat, pre)
+	t.Cleanup(svc.Close)
+	ren.arm()
+	svc.Configure(fulltext.Settings{Enabled: true, MaxFileBytes: 4 << 20, MaxTotalBytes: 64 << 20})
+
+	select {
+	case <-ren.parked:
+	case <-time.After(10 * time.Second):
+		t.Fatal("timed out waiting for the warm pass to reach isFresh")
+	}
+
+	// The pass has read and hashed doc.md but has not committed it yet. Remove
+	// it: the catalog edit is immediate, the event drops the entry and shard.
+	removePath(t, root, "doc.md")
+	cat.ApplyFSChange(filepath.Join(root, "doc.md"), true)
+	dropDone := make(chan struct{})
+	go func() {
+		defer close(dropDone)
+		svc.HandleEvents([]catalog.Event{{Kind: catalog.EventRemoved, Path: "doc.md"}})
+	}()
+
+	// With warm holding the per-rel lock the drop cannot finish; without it the
+	// drop runs to completion here, which is what lets warm overwrite it. The
+	// outcome below does not depend on this branch: releasing warm either way
+	// leaves the same invariant to check.
+	select {
+	case <-dropDone:
+	case <-time.After(500 * time.Millisecond):
+	}
+	close(ren.release)
+	<-dropDone
+	eventually(t, "warm pass settled", func() bool { return !svc.Query("").Building })
+
+	got := svc.Query("")
+	if got.Indexed > got.Total {
+		t.Fatalf("Indexed = %d, Total = %d: warm resurrected a removed document", got.Indexed, got.Total)
+	}
+	if files := svc.Query("全文搜索").Files; len(files) != 0 {
+		t.Fatalf("a removed document is searchable again: %+v", files)
+	}
+	if _, err := os.Stat(shardPath(root, "doc.md")); !os.IsNotExist(err) {
+		t.Fatalf("removed document left a shard on disk: %v", err)
+	}
+	if got := svc.Query("另一篇文档"); len(got.Files) != 1 {
+		t.Fatalf("surviving document lost: %+v", got)
+	}
+}
+
+// gatingRenderer parks the caller inside CanHandle for one path. prerender
+// consults the registry from fulltext's isFresh, so parking here holds the warm
+// pass exactly between "the source was read and hashed" and "the entry is
+// committed".
+type gatingRenderer struct {
+	inner   *prerender.MarkdownRenderer
+	parkOn  string
+	parked  chan struct{}
+	release chan struct{}
+
+	mu    sync.Mutex
+	armed bool
+	hit   bool
+}
+
+func (g *gatingRenderer) ID() string { return g.inner.ID() }
+
+func (g *gatingRenderer) arm() {
+	g.mu.Lock()
+	g.armed = true
+	g.mu.Unlock()
+}
+
+func (g *gatingRenderer) CanHandle(rel string) bool {
+	g.mu.Lock()
+	if g.armed && !g.hit && rel == g.parkOn {
+		g.hit = true
+		g.mu.Unlock()
+		g.parked <- struct{}{}
+		<-g.release
+		return true
+	}
+	g.mu.Unlock()
+	return catalog.IsMarkdown(rel)
+}
+
+func (g *gatingRenderer) Render(src []byte) (string, error) { return g.inner.Render(src) }
+
 // blockingRenderer blocks Render once, after arm, until release is closed.
 type blockingRenderer struct {
 	inner   *prerender.MarkdownRenderer

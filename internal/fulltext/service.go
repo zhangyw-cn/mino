@@ -291,25 +291,24 @@ func (s *Service) warm() {
 	}
 
 	fresh := make(map[string]struct{})
+	gone := make(map[string]struct{})
 	for _, sh := range shards {
-		if _, ok := live[sh.Rel]; !ok {
-			_ = s.store.Remove(sh.Rel)
-			continue
-		}
-		// An entry already in the index was written after Load snapshotted the
-		// disk, so it is at least as new as this shard: keep it and never
-		// overwrite it with the older copy, which would put stale text back.
-		if _, present := index.Entry(sh.Rel); present {
+		switch s.warmShard(index, sh) {
+		case shardFresh:
 			fresh[sh.Rel] = struct{}{}
-			continue
-		}
-		if s.isFresh(sh) && index.Upsert(sh.Rel, sh.SHA, sh.Renderer, sh.Truncated, sh.Lines) {
-			fresh[sh.Rel] = struct{}{}
+		case shardGone:
+			gone[sh.Rel] = struct{}{}
 		}
 	}
 
 	for rel := range live {
 		if _, ok := fresh[rel]; ok {
+			continue
+		}
+		// The path left the catalog while this pass was running: it is not a
+		// document to rebuild, and re-queueing it would only make a worker call
+		// drop again for a shard that is already gone.
+		if _, ok := gone[rel]; ok {
 			continue
 		}
 		s.enqueue(rel)
@@ -319,6 +318,75 @@ func (s *Service) warm() {
 	s.warmDone = true
 	s.mu.Unlock()
 	s.markIdle()
+}
+
+// shardOutcome is what warm decided to do with one on-disk shard.
+type shardOutcome int
+
+const (
+	// shardPending means the shard is neither indexed nor confirmed fresh, so
+	// the path must be rebuilt.
+	shardPending shardOutcome = iota
+	// shardFresh means the shard's text is in the index, from disk or already.
+	shardFresh
+	// shardGone means the shard's path has left the catalog; shard and any
+	// entry are gone and the path must not be rebuilt.
+	shardGone
+)
+
+// warmShard loads one on-disk shard into index and reports whether its text is
+// now in the index, so warm knows not to queue it for a rebuild.
+//
+// The whole decision runs under the per-rel lock because warm is a third writer
+// into s.index, alongside drop and store1. Without it a removal that lands
+// after the catalog snapshot was taken (or after isFresh read the file) but
+// before Upsert commits would delete the entry and the shard, and this loop
+// would put the entry straight back. The path is no longer in the catalog by
+// then, so nothing would ever drop it again: the deleted document would stay
+// searchable until restart, with Indexed above Total.
+//
+// lockRel is the outermost lock here, as everywhere: s.mu is only taken inside
+// it, briefly, and released before the file I/O and the index write.
+func (s *Service) warmShard(index *Index, sh Shard) shardOutcome {
+	unlock := s.lockRel(sh.Rel)
+	defer unlock()
+
+	// live is a snapshot taken before the loop; the catalog may have moved on
+	// since. Re-checking under the lock is what makes the removal win: either
+	// it landed before (and this shard is dropped) or it lands after (and it
+	// deletes whatever the write below committed).
+	if !s.cat.Has(sh.Rel) {
+		index.Remove(sh.Rel)
+		if err := s.store.Remove(sh.Rel); err != nil {
+			fmt.Fprintf(os.Stderr, "mino: fulltext: remove shard %s: %v\n", sh.Rel, err)
+		}
+		return shardGone
+	}
+
+	// A reconfigure may have replaced the generation this run started with.
+	// The shards belong to the old one, so stop touching them rather than
+	// writing into an index nobody is reading any more.
+	s.mu.Lock()
+	current := s.index
+	enabled := s.settings.Enabled
+	s.mu.Unlock()
+	if current == nil || current != index || !enabled {
+		return shardPending
+	}
+
+	// An entry already in the index was written after Load snapshotted the
+	// disk, so it is at least as new as this shard: keep it and never
+	// overwrite it with the older copy, which would put stale text back.
+	if _, present := index.Entry(sh.Rel); present {
+		return shardFresh
+	}
+	// isFresh reads the file, so it must be inside the lock as well: a drop
+	// between the freshness check and the Upsert is the same lost-update
+	// window as a drop between the catalog check and the Upsert.
+	if !s.isFresh(sh) || !index.Upsert(sh.Rel, sh.SHA, sh.Renderer, sh.Truncated, sh.Lines) {
+		return shardPending
+	}
+	return shardFresh
 }
 
 // markIdle clears Building once no work is outstanding. Callers invoke it after
