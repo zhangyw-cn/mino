@@ -356,7 +356,7 @@ GET /api/fulltext?q=<query>
 规则：
 - `q` 为空或全是空白：`results` 为空数组，其余状态字段照常返回。
 - `matches` 是命中行数。
-- `snippets` 最多 5 条，每条 `text` 不超过 160 个字符（超出时中间省略）。
+- `snippets` 最多 5 条。窗口锚定在该行**第一个**命中处，前后各 40 个字符（不足时贴边），两端加省略号，所以单条 `text` 不超过 82 个字符加上两个省略号；同一行更远处的命中不进入这一条片段。
 - `results` 最多 20 个文件。
 - `ranges` 是 `text` 内的 `[start, end)` 偏移，单位是 **UTF-16 码元**，与 JavaScript 字符串下标一致，前端可以直接 `text.slice(start, end)`。Go 侧用 `unicode/utf16` 把 rune 偏移换算成码元偏移；BMP 之外的字符（emoji 等）算 2 个码元。测试覆盖含 emoji 与中文的片段。
 - 请求带 `q` 但索引关闭时，仍是 `enabled: false` 与空结果，不报错。

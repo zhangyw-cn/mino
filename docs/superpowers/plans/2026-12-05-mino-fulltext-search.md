@@ -1112,15 +1112,22 @@ func mergeSpans(spans []span) []span {
 	return out
 }
 
-// buildSnippet cuts a window around the matched spans and converts the offsets
-// to UTF-16 code units.
+// buildSnippet cuts a window around the first matched span and converts the
+// offsets to UTF-16 code units. The window is anchored on spans[0] only, so
+// text is at most 2*snippetContext runes plus the hit itself and the two
+// ellipses, even when the same line holds hits far apart. Spans outside the
+// window are dropped; the ones straddling an edge are clipped so no range can
+// point outside Text.
 func buildSnippet(line string, spans []span) Snippet {
+	if len(spans) == 0 {
+		return Snippet{}
+	}
 	runes := []rune(line)
 	ws := spans[0].Start - snippetContext
 	if ws < 0 {
 		ws = 0
 	}
-	we := spans[len(spans)-1].End + snippetContext
+	we := spans[0].End + snippetContext
 	if we > len(runes) {
 		we = len(runes)
 	}
@@ -1151,18 +1158,18 @@ func buildSnippet(line string, spans []span) Snippet {
 
 	ranges := make([][2]int, 0, len(spans))
 	for _, s := range spans {
-		start := s.Start - ws + prefix
-		end := s.End - ws + prefix
-		if start < 0 {
-			start = 0
+		start := s.Start
+		if start < ws {
+			start = ws
 		}
-		if end > len(out) {
-			end = len(out)
+		end := s.End
+		if end > we {
+			end = we
 		}
 		if end <= start {
 			continue
 		}
-		ranges = append(ranges, [2]int{offsets[start], offsets[end]})
+		ranges = append(ranges, [2]int{offsets[start-ws+prefix], offsets[end-ws+prefix]})
 	}
 	return Snippet{Text: string(out), Ranges: ranges}
 }
