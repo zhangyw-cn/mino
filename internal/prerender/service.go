@@ -172,6 +172,10 @@ func (s *Service) removeCache(rel string) {
 // RendererID returns the ID of the renderer that handles rel, or "" when no
 // renderer claims it. Callers use it to tell whether a cached rendering is
 // still produced by the current renderer.
+//
+// rel is expected to be a normalized catalog path. Unlike HTML, this does not
+// normalize rel or check the catalog, so it answers purely from the path
+// extension; the full-text index holds normalized catalog paths already.
 func (s *Service) RendererID(rel string) string {
 	ren := s.reg.For(rel)
 	if ren == nil {
