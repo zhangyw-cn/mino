@@ -65,6 +65,47 @@ func TestShardPathNormalized(t *testing.T) {
 	}
 }
 
+func TestShardFileMode(t *testing.T) {
+	store := NewShardStore(t.TempDir())
+	if err := store.Store(Shard{Rel: "a.md", SHA: "s", Lines: []string{"x"}}); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(store.pathFor("a.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := info.Mode().Perm(); got != 0o644 {
+		t.Fatalf("shard mode = %o, want 644", got)
+	}
+}
+
+func TestShardStoresNormalizedRel(t *testing.T) {
+	store := NewShardStore(t.TempDir())
+	if err := store.Store(Shard{Rel: "./docs//a.md", SHA: "s", Lines: []string{"x"}}); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(store.pathFor("docs/a.md"))
+	if err != nil {
+		t.Fatalf("shard not written under the normalized key: %v", err)
+	}
+	var raw struct {
+		Rel string `json:"rel"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		t.Fatal(err)
+	}
+	if raw.Rel != "docs/a.md" {
+		t.Fatalf("stored rel = %q, want docs/a.md", raw.Rel)
+	}
+	loaded, err := store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(loaded) != 1 || loaded[0].Rel != "docs/a.md" {
+		t.Fatalf("Load = %+v, want one shard with rel docs/a.md", loaded)
+	}
+}
+
 func TestShardLoadDeletesStaleAndEmptyRel(t *testing.T) {
 	root := t.TempDir()
 	store := NewShardStore(root)
