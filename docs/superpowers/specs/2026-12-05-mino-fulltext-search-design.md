@@ -116,8 +116,9 @@ func Extract(src []byte) []string
 
 细节：
 - 用 `golang.org/x/net/html` 的 `html.Parse`（它已经是 `prerender` 的间接依赖，`go.mod` 里只有 `golang.org/x/net v0.26.0`，这一版把它从间接依赖提升为直接依赖）。
-- 跳过整棵子树的标签：`script`、`style`、`noscript`、`template`、`svg`、`head`。
-- 断行标签：`br`、`p`、`div`、`li`、`tr`、`td`、`th`、`table`、`ul`、`ol`、`dl`、`dt`、`dd`、`pre`、`blockquote`、`h1`–`h6`、`section`、`article`、`header`、`footer`、`nav`、`aside`、`main`、`figure`、`figcaption`、`hr`。
+- 跳过整棵子树的标签：`script`、`style`、`noscript`、`template`、`svg`、`head`、`iframe`（其兜底文本在现代浏览器不渲染）。
+- 断行标签：`br`、`p`、`div`、`li`、`tr`、`td`、`th`、`table`、`ul`、`ol`、`dl`、`dt`、`dd`、`pre`、`blockquote`、`h1`–`h6`、`section`、`article`、`header`、`footer`、`nav`、`aside`、`main`、`figure`、`figcaption`、`hr`、`address`、`caption`、`details`、`dialog`、`fieldset`、`hgroup`、`legend`、`menu`、`option`、`output`、`select`、`summary`、`textarea`。
+  这串标签的取舍标准只有一条：不同块里的文字绝不能粘成一行，否则短语检索会在块边界上产生虚假命中。`details`/`summary` 尤其重要，因为 Markdown 走 `html.WithUnsafe()` 且消毒策略放行这两个标签，真实文档里会出现。
 - 文本节点里的 `\u00a0` 视作普通空格；连续空白（含换行、制表）合并成一个空格；结果行首尾去空白。
 - HTML 实体由 `x/net/html` 解码，不需要手动处理 `&amp;` 之类。
 - `x/net/html` 的解析器是容错的：畸形标签与非法字节都会得到一棵尽力而为的树，文本仍能取回。因此不做"解析失败"分支，也不写第二套剥标签逻辑；万一将来从 reader 读入时出错，返回空行而不是 panic。

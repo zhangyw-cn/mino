@@ -420,20 +420,22 @@ import (
 )
 
 // skipSubtree lists elements whose text never reaches the page.
-var skipSubtree = map[string]bool{
+var skipSubtree = map[string]struct{}{
 	"head": true, "script": true, "style": true, "noscript": true,
-	"template": true, "svg": true,
+	"template": {}, "svg": {}, "iframe": {},
 }
 
 // breakTags lists elements that start a new text line.
-var breakTags = map[string]bool{
-	"br": true, "p": true, "div": true, "li": true, "tr": true, "td": true,
-	"th": true, "table": true, "ul": true, "ol": true, "dl": true, "dt": true,
-	"dd": true, "pre": true, "blockquote": true, "h1": true, "h2": true,
-	"h3": true, "h4": true, "h5": true, "h6": true, "section": true,
-	"article": true, "header": true, "footer": true, "nav": true,
-	"aside": true, "main": true, "figure": true, "figcaption": true,
-	"hr": true,
+var breakTags = map[string]struct{}{
+	"br": {}, "p": {}, "div": {}, "li": {}, "tr": {}, "td": {},
+	"th": {}, "table": {}, "ul": {}, "ol": {}, "dl": {}, "dt": {},
+	"dd": {}, "pre": {}, "blockquote": {}, "h1": {}, "h2": {},
+	"h3": {}, "h4": {}, "h5": {}, "h6": {}, "section": {},
+	"article": {}, "header": {}, "footer": {}, "nav": {},
+	"aside": {}, "main": {}, "figure": {}, "figcaption": {}, "hr": {},
+	"address": {}, "caption": {}, "details": {}, "dialog": {}, "fieldset": {},
+	"hgroup": {}, "legend": {}, "menu": {}, "option": {}, "output": {},
+	"select": {}, "summary": {}, "textarea": {},
 }
 
 type extractor struct {
@@ -466,19 +468,19 @@ func (e *extractor) walk(n *html.Node) {
 		return
 	case html.ElementNode:
 		name := strings.ToLower(n.Data)
-		if skipSubtree[name] {
+		if _, skip := skipSubtree[name]; skip {
 			return
 		}
 		if name == "pre" {
 			e.pre++
 		}
-		if breakTags[name] {
+		if _, brk := breakTags[name]; brk {
 			e.flush()
 		}
 		for c := n.FirstChild; c != nil; c = c.NextSibling {
 			e.walk(c)
 		}
-		if breakTags[name] {
+		if _, brk := breakTags[name]; brk {
 			e.flush()
 		}
 		if name == "pre" {
