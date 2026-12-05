@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/zhangyw-cn/mino/internal/catalog"
+	"github.com/zhangyw-cn/mino/internal/fulltext"
 	"github.com/zhangyw-cn/mino/internal/ignore"
 	"github.com/zhangyw-cn/mino/internal/prerender"
 	"github.com/zhangyw-cn/mino/internal/server"
@@ -68,6 +70,124 @@ func startStack(t *testing.T) (root string, cat *catalog.Catalog, ts *httptest.S
 	ts = httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
 	return root, cat, ts
+}
+
+// startFulltextStack is startStack plus a full-text service fed by the watcher.
+func startFulltextStack(t *testing.T) (root string, ts *httptest.Server) {
+	t.Helper()
+
+	root = t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "page.html"),
+		[]byte(`<h1>中文标题</h1><p>全文搜索支持预先扫描建立索引。</p>`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "doc.md"),
+		[]byte("# 文档\n\n这是 Markdown 里的句子。\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	matcher, err := ignore.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cat := catalog.New(root, matcher)
+	if err := cat.Scan(); err != nil {
+		t.Fatal(err)
+	}
+
+	pre := prerender.NewService(root, cat, prerender.NewRegistry(prerender.NewMarkdownRenderer()), 1)
+	pre.Warm()
+	t.Cleanup(pre.Close)
+
+	ft := fulltext.NewService(root, cat, pre)
+	t.Cleanup(ft.Close)
+	ft.Configure(fulltext.Settings{Enabled: true, MaxFileBytes: 4 << 20, MaxTotalBytes: 64 << 20})
+
+	hub := server.NewHub()
+	srv := server.New(root, "e2e-fulltext", "", cat, hub, pre)
+	srv.SetFulltext(ft)
+	w, err := watcher.Start(root, cat, func(events []catalog.Event) {
+		for _, event := range events {
+			hub.Publish(event)
+		}
+		pre.HandleEvents(events)
+		ft.HandleEvents(events)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := w.Close(); err != nil {
+			t.Errorf("close watcher: %v", err)
+		}
+	})
+	srv.SetWatchEnabled(true)
+
+	ts = httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+	return root, ts
+}
+
+// fulltextResults returns the paths /api/fulltext reports for q.
+func fulltextResults(t *testing.T, url string) []string {
+	t.Helper()
+	res, err := http.Get(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var body struct {
+		Enabled bool `json:"enabled"`
+		Results []struct {
+			Path string `json:"path"`
+		} `json:"results"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	if !body.Enabled {
+		t.Fatal("fulltext disabled")
+	}
+	out := make([]string, 0, len(body.Results))
+	for _, item := range body.Results {
+		out = append(out, item.Path)
+	}
+	return out
+}
+
+func TestE2EFulltextSearch(t *testing.T) {
+	root, ts := startFulltextStack(t)
+
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		got := fulltextResults(t, ts.URL+"/api/fulltext?q="+url.QueryEscape("全文搜索"))
+		hit := slices.Contains(got, "page.html")
+		sawMarkdown := len(fulltextResults(t, ts.URL+"/api/fulltext?q="+url.QueryEscape("Markdown"))) > 0
+		if hit && sawMarkdown {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("index never returned page.html; last = %v", got)
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+
+	if err := os.WriteFile(filepath.Join(root, "page.html"),
+		[]byte(`<h1>改过了</h1><p>新的正文替换旧内容。</p>`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	deadline = time.Now().Add(5 * time.Second)
+	for {
+		old := fulltextResults(t, ts.URL+"/api/fulltext?q="+url.QueryEscape("全文搜索"))
+		fresh := fulltextResults(t, ts.URL+"/api/fulltext?q="+url.QueryEscape("新的正文"))
+		if !slices.Contains(old, "page.html") && slices.Contains(fresh, "page.html") {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("index did not follow the edit; old=%v fresh=%v", old, fresh)
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
 }
 
 func TestE2ELiveUpdate(t *testing.T) {

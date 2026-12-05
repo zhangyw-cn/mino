@@ -14,6 +14,7 @@ import (
 
 	"github.com/zhangyw-cn/mino/internal/catalog"
 	"github.com/zhangyw-cn/mino/internal/config"
+	"github.com/zhangyw-cn/mino/internal/fulltext"
 	"github.com/zhangyw-cn/mino/internal/ignore"
 	"github.com/zhangyw-cn/mino/internal/prerender"
 	"github.com/zhangyw-cn/mino/internal/runstate"
@@ -79,8 +80,20 @@ func serve(ctx context.Context, t target, stdout, stderr io.Writer) error {
 	pre := prerender.NewService(t.root, cat, prerender.NewRegistry(prerender.NewMarkdownRenderer()), 2)
 	defer pre.Close()
 
+	// Deferred before the watcher's Close so the watcher stops feeding events
+	// first: on shutdown the index must not be torn down while a callback that
+	// already holds its handles is still running. LIFO puts w.Close first.
+	ft := fulltext.NewService(t.root, cat, pre)
+	defer ft.Close()
+	ft.Configure(fulltext.Settings{
+		Enabled:       cfg.FulltextIndex,
+		MaxFileBytes:  cfg.FulltextMaxFileBytes,
+		MaxTotalBytes: cfg.FulltextMaxTotalBytes,
+	})
+
 	hub := server.NewHub()
 	srv := server.New(t.root, cfg.Name, cfg.Host, cat, hub, pre)
+	srv.SetFulltext(ft)
 	watchEnabled := true
 	w, err := watcher.Start(t.root, cat, func(evs []catalog.Event) {
 		// Publish SSE first so UI updates are not delayed by cache work.
@@ -88,6 +101,7 @@ func serve(ctx context.Context, t target, stdout, stderr io.Writer) error {
 			hub.Publish(event)
 		}
 		pre.HandleEvents(evs)
+		ft.HandleEvents(evs)
 	})
 	if err != nil {
 		fmt.Fprintf(stderr, "mino: watcher disabled: %v\n", err)
