@@ -38,16 +38,36 @@ func TestTermsMixedRun(t *testing.T) {
 	}
 }
 
+func TestTermsDedupesRepeated(t *testing.T) {
+	got := Terms("全文全文")
+	want := []string{"全文", "文全"}
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Fatalf("Terms = %v, want %v", got, want)
+	}
+}
+
 func TestScanOffsets(t *testing.T) {
 	toks := Scan("全文搜索")
-	if len(toks) != 3 {
-		t.Fatalf("len = %d, want 3", len(toks))
+	want := []Token{
+		{Term: "全文", Start: 0, End: 2},
+		{Term: "文搜", Start: 1, End: 3},
+		{Term: "搜索", Start: 2, End: 4},
 	}
-	if toks[0].Term != "全文" || toks[0].Start != 0 || toks[0].End != 2 {
-		t.Fatalf("tok0 = %+v", toks[0])
+	if !slices.Equal(toks, want) {
+		t.Fatalf("Scan(全文搜索) = %+v, want %+v", toks, want)
 	}
-	if toks[1].Term != "文搜" || toks[1].Start != 1 {
-		t.Fatalf("tok1 = %+v", toks[1])
+
+	latin := Scan("Hello")
+	wantLatin := []Token{{Term: "hello", Start: 0, End: 5}}
+	if !slices.Equal(latin, wantLatin) {
+		t.Fatalf("Scan(Hello) = %+v, want %+v", latin, wantLatin)
+	}
+
+	single := Scan("搜")
+	wantSingle := []Token{{Term: "搜", Start: 0, End: 1}}
+	if !slices.Equal(single, wantSingle) {
+		t.Fatalf("Scan(搜) = %+v, want %+v", single, wantSingle)
 	}
 }
 
@@ -100,4 +120,30 @@ func TestQueryEmpty(t *testing.T) {
 	if got := Query("   "); len(got) != 0 {
 		t.Fatalf("Query = %v, want empty", got)
 	}
+}
+
+func TestQueryKeepsRepeatedTerms(t *testing.T) {
+	// A repeated term inside a phrase is meaningful: it must not be dropped.
+	if got, want := Query(`"全文全文"`), [][]string{{"全文", "文全", "全文"}}; !equalGroups(got, want) {
+		t.Fatalf("Query = %v, want %v", got, want)
+	}
+	if got, want := Query(`"ab ab cd"`), [][]string{{"ab", "ab", "cd"}}; !equalGroups(got, want) {
+		t.Fatalf("Query = %v, want %v", got, want)
+	}
+	// An unquoted repeated word is still one group per word.
+	if got, want := Query("ab ab"), [][]string{{"ab"}, {"ab"}}; !equalGroups(got, want) {
+		t.Fatalf("Query = %v, want %v", got, want)
+	}
+}
+
+func equalGroups(got, want [][]string) bool {
+	if len(got) != len(want) {
+		return false
+	}
+	for i := range want {
+		if !slices.Equal(got[i], want[i]) {
+			return false
+		}
+	}
+	return true
 }

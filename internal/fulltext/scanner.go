@@ -2,6 +2,7 @@
 package fulltext
 
 import (
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -57,17 +58,9 @@ func Scan(text string) []Token {
 
 // Terms returns the distinct terms of text in lexicographic order.
 func Terms(text string) []string {
-	seen := make(map[string]struct{})
-	out := make([]string, 0, 8)
-	for _, tok := range Scan(text) {
-		if _, ok := seen[tok.Term]; ok {
-			continue
-		}
-		seen[tok.Term] = struct{}{}
-		out = append(out, tok.Term)
-	}
+	out := termsKeepOrder(text)
 	sort.Strings(out)
-	return out
+	return slices.Compact(out)
 }
 
 // CountTerms returns how often each term occurs in text.
@@ -79,16 +72,11 @@ func CountTerms(text string) map[string]int32 {
 	return out
 }
 
-// termsInOrder is Terms without the sort: phrase groups must keep the order the
-// caller wrote.
-func termsInOrder(text string) []string {
-	seen := make(map[string]struct{})
+// termsKeepOrder is Terms without the sort or the dedupe: phrase groups must
+// keep every term, in the order the caller wrote it.
+func termsKeepOrder(text string) []string {
 	out := make([]string, 0, 8)
 	for _, tok := range Scan(text) {
-		if _, ok := seen[tok.Term]; ok {
-			continue
-		}
-		seen[tok.Term] = struct{}{}
 		out = append(out, tok.Term)
 	}
 	return out
@@ -115,7 +103,7 @@ func Query(q string) [][]string {
 				i++
 				continue
 			}
-			if terms := termsInOrder(string(runes[i+1 : j])); len(terms) > 0 {
+			if terms := termsKeepOrder(string(runes[i+1 : j])); len(terms) > 0 {
 				groups = append(groups, terms)
 			}
 			i = j + 1
@@ -125,7 +113,7 @@ func Query(q string) [][]string {
 		for j < len(runes) && !unicode.IsSpace(runes[j]) && runes[j] != '"' {
 			j++
 		}
-		if terms := termsInOrder(string(runes[i:j])); len(terms) > 0 {
+		if terms := termsKeepOrder(string(runes[i:j])); len(terms) > 0 {
 			groups = append(groups, terms)
 		}
 		i = j
