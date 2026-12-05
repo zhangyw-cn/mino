@@ -4,8 +4,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
+	"path"
 	"path/filepath"
+	"runtime"
+	"strings"
 )
 
 const shardVersion = 1
@@ -32,8 +36,21 @@ func NewShardStore(root string) *ShardStore {
 
 func (s *ShardStore) Dir() string { return s.dir }
 
+// normalizeShardRel mirrors prerender's normalizeCacheRel so the same document
+// always maps to one key, whether it arrives as "docs/a.md" or "./docs/a.md".
+func normalizeShardRel(rel string) string {
+	if runtime.GOOS == "windows" {
+		rel = strings.ReplaceAll(rel, `\`, "/")
+	}
+	rel = path.Clean(rel)
+	if rel == "." {
+		return ""
+	}
+	return rel
+}
+
 func shardKey(rel string) string {
-	sum := sha256.Sum256([]byte(rel))
+	sum := sha256.Sum256([]byte(normalizeShardRel(rel)))
 	return hex.EncodeToString(sum[:])
 }
 
@@ -44,6 +61,7 @@ func (s *ShardStore) pathFor(rel string) string {
 
 func (s *ShardStore) Store(sh Shard) error {
 	sh.Version = shardVersion
+	sh.Rel = normalizeShardRel(sh.Rel)
 	p := s.pathFor(sh.Rel)
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return err
@@ -57,16 +75,22 @@ func (s *ShardStore) Store(sh Shard) error {
 		return err
 	}
 	name := tmp.Name()
+	defer os.Remove(name)
+	if err := tmp.Chmod(0o644); err != nil {
+		_ = tmp.Close()
+		return err
+	}
 	if _, err := tmp.Write(data); err != nil {
 		_ = tmp.Close()
-		_ = os.Remove(name)
 		return err
 	}
 	if err := tmp.Close(); err != nil {
-		_ = os.Remove(name)
 		return err
 	}
-	return os.Rename(name, p)
+	if err := os.Rename(name, p); err != nil {
+		return fmt.Errorf("rename shard file: %w", err)
+	}
+	return nil
 }
 
 func (s *ShardStore) Remove(rel string) error {
