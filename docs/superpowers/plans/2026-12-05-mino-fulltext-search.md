@@ -3430,14 +3430,6 @@ describe("SearchPane", () => {
       return Promise.resolve(json(hit));
     });
 
-    function Harness() {
-      const [query, setQuery] = vi.importActual ? ([] as never) : ([] as never);
-      void query;
-      void setQuery;
-      return null;
-    }
-    void Harness;
-
     const view = render(
       <SearchPane enabled onEnable={() => {}} onOpenPath={() => {}} focusToken={0} query="全文" onQueryChange={() => {}} />,
     );
