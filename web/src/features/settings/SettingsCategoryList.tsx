@@ -3,7 +3,7 @@ import { useSettingsSession, type SettingsCategory } from "./SettingsSession";
 
 const CATEGORIES: { id: SettingsCategory; label: string; caption: string }[] = [
   { id: "preview", label: "预览", caption: "立刻生效" },
-  { id: "workspace", label: "工作区", caption: "下次启动" },
+  { id: "workspace", label: "工作区", caption: "保存后生效" },
   { id: "model", label: "模型", caption: "下次对话" },
 ];
 

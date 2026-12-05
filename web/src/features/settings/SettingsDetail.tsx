@@ -1,4 +1,4 @@
-import { useId, type Ref } from "react";
+import { useEffect, useId, type Ref } from "react";
 import { Icon } from "../../components/Icon";
 import { WIDTH_LABELS, type PreviewWidth } from "../../lib/preview-width";
 import { ModelSettings } from "./ModelSettings";
@@ -26,6 +26,12 @@ export function SettingsDetail({
 }: SettingsDetailProps) {
   const session = useSettingsSession();
   const previewWidthLabelId = useId();
+  const focusRequest = session.focusRequest;
+  useEffect(() => {
+    if (session.category !== "workspace" || !focusRequest) return;
+    const node = document.querySelector<HTMLElement>('[data-field="fulltext-index"]');
+    node?.focus();
+  }, [session.category, focusRequest]);
   const title =
     session.category === "preview" ? "预览" : session.category === "workspace" ? "工作区" : "模型";
 
@@ -121,7 +127,7 @@ export function SettingsDetail({
                 void session.save();
               }}
             >
-              <SettingsField label="名称" caption="命令中心里显示的工作区名。">
+              <SettingsField label="名称" caption="命令中心里显示的工作区名。重启 mino 后生效。">
                 <input
                   className="h-settings w-full rounded-control border border-line bg-canvas px-2.5"
                   value={session.name}
@@ -129,7 +135,7 @@ export function SettingsDetail({
                   onChange={(event) => session.editName(event.target.value)}
                 />
               </SettingsField>
-              <SettingsField label="端口" caption="0 到 65535。0 表示启动时自选。">
+              <SettingsField label="端口" caption="0 到 65535。0 表示启动时自选。重启 mino 后生效。">
                 <input
                   className="h-settings w-full rounded-control border border-line bg-canvas px-2.5"
                   value={session.port}
@@ -138,7 +144,10 @@ export function SettingsDetail({
                   onChange={(event) => session.editPort(event.target.value)}
                 />
               </SettingsField>
-              <SettingsField label="监听地址" caption="非本机地址会把工作台暴露到网络上。">
+              <SettingsField
+                label="监听地址"
+                caption="非本机地址会把工作台暴露到网络上。重启 mino 后生效。"
+              >
                 <input
                   className="h-settings w-full rounded-control border border-line bg-canvas px-2.5"
                   value={session.host}
@@ -146,13 +155,50 @@ export function SettingsDetail({
                   onChange={(event) => session.editHost(event.target.value)}
                 />
               </SettingsField>
-              <SettingsField label="忽略规则" caption="每行一条 glob。空行会丢掉。">
+              <SettingsField label="忽略规则" caption="每行一条 glob。空行会丢掉。重启 mino 后生效。">
                 <textarea
                   rows={6}
                   className="w-full rounded-control border border-line bg-canvas px-2.5 py-1"
                   value={session.ignoreText}
                   disabled={session.saving}
                   onChange={(event) => session.editIgnore(event.target.value)}
+                />
+              </SettingsField>
+              <div className="flex flex-col gap-1">
+                <div className="flex items-center justify-between">
+                  <label htmlFor="fulltext-index" className="text-body text-fg">
+                    全文搜索
+                  </label>
+                  <input
+                    id="fulltext-index"
+                    data-field="fulltext-index"
+                    type="checkbox"
+                    className="size-4"
+                    checked={session.fulltextIndex}
+                    disabled={session.saving}
+                    onChange={(event) => session.editFulltextIndex(event.target.checked)}
+                  />
+                </div>
+                <p className="text-caption text-muted">
+                  为 HTML 与 Markdown 建立内容索引，供左侧搜索视图使用。保存后立即生效，无需重启。
+                </p>
+              </div>
+              <SettingsField label="单文件上限" caption="超过这个大小的文件只索引前一段。保存后立即生效。">
+                <input
+                  className="h-settings w-full rounded-control border border-line bg-canvas px-2.5"
+                  value={session.fulltextMaxFileBytes}
+                  inputMode="numeric"
+                  disabled={session.saving}
+                  onChange={(event) => session.editFulltextMaxFileBytes(event.target.value)}
+                />
+              </SettingsField>
+              <SettingsField label="总量上限" caption="索引文本的累计上限。保存后立即生效。">
+                <input
+                  className="h-settings w-full rounded-control border border-line bg-canvas px-2.5"
+                  value={session.fulltextMaxTotalBytes}
+                  inputMode="numeric"
+                  disabled={session.saving}
+                  onChange={(event) => session.editFulltextMaxTotalBytes(event.target.value)}
                 />
               </SettingsField>
               <div className="flex flex-col gap-1">

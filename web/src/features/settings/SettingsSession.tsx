@@ -6,6 +6,10 @@ const IDLE =
   "重启 mino 后生效。这次若用了 --port，正在听的端口以命令行为准。";
 const SAVED = "已保存。重启 mino 后生效。";
 const PORT_ERROR = "端口须为 0 到 65535 的整数";
+const FULLTEXT_SAVED =
+  "已保存。搜索设置立即生效；名称、端口、监听地址与忽略规则在重启 mino 后生效。";
+const FULLTEXT_FILE_ERROR = "单文件索引上限须为 65536 到 268435456 的整数";
+const FULLTEXT_TOTAL_ERROR = "索引总量上限须为 1048576 到 4294967296 的整数";
 const MODEL_IDLE = "保存后，下次对话即生效。";
 const MODEL_SAVED = "已保存。下次对话即生效。";
 
@@ -16,6 +20,9 @@ export type WorkspaceSave = {
   port: number;
   host: string;
   ignore: string[];
+  fulltextIndex: boolean;
+  fulltextMaxFileBytes: number;
+  fulltextMaxTotalBytes: number;
 };
 
 type DraftRow = {
@@ -38,6 +45,13 @@ type SettingsSessionValue = {
   saving: boolean;
   status: string;
   save: () => Promise<void>;
+  fulltextIndex: boolean;
+  fulltextMaxFileBytes: string;
+  fulltextMaxTotalBytes: string;
+  editFulltextIndex: (value: boolean) => void;
+  editFulltextMaxFileBytes: (value: string) => void;
+  editFulltextMaxTotalBytes: (value: string) => void;
+  focusRequest: { category: SettingsCategory; field: string; nonce: number } | null;
   workspace: WorkspaceConfig | null;
   loadError: string | null;
   onRetry: () => void;
@@ -77,6 +91,7 @@ export function useSettingsSession() {
 
 export type SettingsSessionProps = {
   active: boolean;
+  focusRequest?: { category: SettingsCategory; field: string; nonce: number } | null;
   workspace: WorkspaceConfig | null;
   loadError: string | null;
   onRetry: () => void;
@@ -90,6 +105,7 @@ export type SettingsSessionProps = {
 
 export function SettingsSession({
   active,
+  focusRequest,
   workspace,
   loadError,
   onRetry,
@@ -124,6 +140,10 @@ export function SettingsSession({
   const [modelEdited, setModelEdited] = useState(false);
   const [appliedLLM, setAppliedLLM] = useState<LLMSettings | null>(null);
   const rowKey = useRef(0);
+  const [fulltextIndex, setFulltextIndex] = useState(false);
+  const [fulltextMaxFileBytes, setFulltextMaxFileBytes] = useState("4194304");
+  const [fulltextMaxTotalBytes, setFulltextMaxTotalBytes] = useState("209715200");
+  const seenFocus = useRef(0);
 
   if (active !== seenActive) {
     setSeenActive(active);
@@ -137,6 +157,9 @@ export function SettingsSession({
       setSaving(false);
       setStatus(IDLE);
       setEditedSinceSnapshot(false);
+      setFulltextIndex(false);
+      setFulltextMaxFileBytes("4194304");
+      setFulltextMaxTotalBytes("209715200");
       setAppliedWorkspace(null);
       setDisplayName("");
       setBaseUrl("");
@@ -158,6 +181,9 @@ export function SettingsSession({
     setPort(String(workspace.port));
     setHost(workspace.host);
     setIgnoreText(workspace.ignore.join("\n"));
+    setFulltextIndex(workspace.fulltextIndex);
+    setFulltextMaxFileBytes(String(workspace.fulltextMaxFileBytes));
+    setFulltextMaxTotalBytes(String(workspace.fulltextMaxTotalBytes));
   }
   if (active && llm && !modelEdited && appliedLLM !== llm) {
     const models = Array.isArray(llm.models) ? llm.models : [];
@@ -176,6 +202,10 @@ export function SettingsSession({
       })),
     );
     setDefaultModelIndex(models.findIndex((model) => model.id === llm.defaultModel));
+  }
+  if (active && focusRequest && focusRequest.nonce !== seenFocus.current) {
+    seenFocus.current = focusRequest.nonce;
+    setCategory(focusRequest.category);
   }
 
   function edit(update: () => void) {
@@ -196,6 +226,16 @@ export function SettingsSession({
       setStatus(PORT_ERROR);
       return;
     }
+    const fileText = fulltextMaxFileBytes.trim();
+    const totalText = fulltextMaxTotalBytes.trim();
+    if (!/^\d+$/.test(fileText) || Number(fileText) < 65536 || Number(fileText) > 268435456) {
+      setStatus(FULLTEXT_FILE_ERROR);
+      return;
+    }
+    if (!/^\d+$/.test(totalText) || Number(totalText) < 1048576 || Number(totalText) > 4294967296) {
+      setStatus(FULLTEXT_TOTAL_ERROR);
+      return;
+    }
     const ignore = ignoreText
       .split(/\r?\n/)
       .map((line) => line.trim())
@@ -210,9 +250,17 @@ export function SettingsSession({
         port: Number(portText),
         host: host.trim(),
         ignore,
+        fulltextIndex,
+        fulltextMaxFileBytes: Number(fileText),
+        fulltextMaxTotalBytes: Number(totalText),
       });
       if (generation.current !== generationAtStart) return;
-      setStatus(SAVED);
+      const touchedFulltext =
+        appliedWorkspace !== null &&
+        (appliedWorkspace.fulltextIndex !== fulltextIndex ||
+          appliedWorkspace.fulltextMaxFileBytes !== Number(fileText) ||
+          appliedWorkspace.fulltextMaxTotalBytes !== Number(totalText));
+      setStatus(touchedFulltext ? FULLTEXT_SAVED : SAVED);
     } catch (error) {
       if (generation.current !== generationAtStart) return;
       setEditedSinceSnapshot(true);
@@ -303,6 +351,13 @@ export function SettingsSession({
     saving,
     status,
     save,
+    fulltextIndex,
+    fulltextMaxFileBytes,
+    fulltextMaxTotalBytes,
+    editFulltextIndex: (next) => edit(() => setFulltextIndex(next)),
+    editFulltextMaxFileBytes: (next) => edit(() => setFulltextMaxFileBytes(next)),
+    editFulltextMaxTotalBytes: (next) => edit(() => setFulltextMaxTotalBytes(next)),
+    focusRequest: focusRequest ?? null,
     workspace,
     loadError,
     onRetry,

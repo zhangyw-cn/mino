@@ -5,7 +5,7 @@ import "@testing-library/jest-dom/vitest";
 import type { WorkspaceConfig } from "../../lib/api";
 import { SettingsCategoryList } from "./SettingsCategoryList";
 import { SettingsDetail } from "./SettingsDetail";
-import { SettingsSession } from "./SettingsSession";
+import { SettingsSession, type WorkspaceSave } from "./SettingsSession";
 
 const workspace: WorkspaceConfig = {
   name: "demo",
@@ -55,7 +55,7 @@ function SessionTree({
   concealed?: boolean;
   onPreviewWidthChange?: (width: "standard" | "wide" | "full") => void;
   onRetry?: () => void;
-  onSave?: () => Promise<void>;
+  onSave?: (body: WorkspaceSave) => Promise<void>;
   llm?: typeof emptyLLM | null;
   llmError?: string | null;
   onLLMRetry?: () => void;
@@ -123,10 +123,10 @@ describe("SettingsSession", () => {
     expect(view.getByRole("button", { name: "工作区" })).toHaveAccessibleName("工作区");
     expect(view.getByRole("button", { name: "模型" })).toHaveAccessibleName("模型");
     expect(view.getByRole("button", { name: "预览" })).toHaveAccessibleDescription("立刻生效");
-    expect(view.getByRole("button", { name: "工作区" })).toHaveAccessibleDescription("下次启动");
+    expect(view.getByRole("button", { name: "工作区" })).toHaveAccessibleDescription("保存后生效");
     expect(view.getByRole("button", { name: "模型" })).toHaveAccessibleDescription("下次对话");
     expect(view.getByText("立刻生效")).toBeTruthy();
-    expect(view.getByText("下次启动")).toBeTruthy();
+    expect(view.getByText("保存后生效")).toBeTruthy();
     expect(view.getByText("下次对话")).toBeTruthy();
     expect(view.getByRole("button", { name: "预览" }).className).not.toContain("h-row");
   });
@@ -170,6 +170,9 @@ describe("SettingsSession", () => {
       port: 8,
       host: "127.0.0.1",
       ignore: ["a/**", "b/**"],
+      fulltextIndex: false,
+      fulltextMaxFileBytes: 4194304,
+      fulltextMaxTotalBytes: 209715200,
     });
     expect(view.getByRole("status")).toHaveTextContent("已保存。重启 mino 后生效。");
   });
@@ -196,6 +199,9 @@ describe("SettingsSession", () => {
       port: 9,
       host: "",
       ignore: ["tmp/**"],
+      fulltextIndex: false,
+      fulltextMaxFileBytes: 4194304,
+      fulltextMaxTotalBytes: 209715200,
     });
     expect(view.getByRole("status")).toHaveTextContent("监听地址不能为空");
     expect(view.getByRole("textbox", { name: "名称" })).toHaveValue("demo");
@@ -251,7 +257,7 @@ describe("SettingsSession", () => {
     const view = render(<SessionTree widthError="预览宽度未能写入配置" />);
     expect(within(view.container).getByRole("alert")).toHaveTextContent("预览宽度未能写入配置");
     await user.click(view.getByRole("button", { name: "工作区" }));
-    expect(view.getByText("非本机地址会把工作台暴露到网络上。")).toBeTruthy();
+    expect(view.getByText("非本机地址会把工作台暴露到网络上。重启 mino 后生效。")).toBeTruthy();
     expect(view.queryByRole("alert")).toBeNull();
   });
 
@@ -332,10 +338,10 @@ describe("SettingsSession", () => {
     expect(view.getByText("立刻用于所有 Markdown 文件。")).toBeTruthy();
 
     await user.click(view.getByRole("button", { name: "工作区" }));
-    expect(view.getByText("命令中心里显示的工作区名。")).toBeTruthy();
-    expect(view.getByText("0 到 65535。0 表示启动时自选。")).toBeTruthy();
-    expect(view.getAllByText("非本机地址会把工作台暴露到网络上。")).toHaveLength(1);
-    expect(view.getByText("每行一条 glob。空行会丢掉。")).toBeTruthy();
+    expect(view.getByText("命令中心里显示的工作区名。重启 mino 后生效。")).toBeTruthy();
+    expect(view.getByText("0 到 65535。0 表示启动时自选。重启 mino 后生效。")).toBeTruthy();
+    expect(view.getAllByText("非本机地址会把工作台暴露到网络上。重启 mino 后生效。")).toHaveLength(1);
+    expect(view.getByText("每行一条 glob。空行会丢掉。重启 mino 后生效。")).toBeTruthy();
   });
 
   it("lists 模型 after 工作区 and keeps the key box empty", async () => {
@@ -705,5 +711,74 @@ describe("SettingsSession", () => {
     expect(block?.className).toContain("p-3");
     expect(block?.contains(view.getByRole("radio", { name: "默认" }))).toBe(true);
     expect(block?.contains(view.getByRole("button", { name: "删除" }))).toBe(true);
+  });
+
+  it("saves the fulltext fields with the workspace draft", async () => {
+    const user = userEvent.setup();
+    const saves: WorkspaceSave[] = [];
+    const view = render(
+      <SessionTree
+        onSave={async (body) => {
+          saves.push(body);
+        }}
+      />,
+    );
+    await user.click(view.getByRole("button", { name: "工作区" }));
+    expect(view.getByText("保存后生效")).toBeTruthy();
+
+    const toggle = view.getByRole("checkbox", { name: "全文搜索" });
+    expect(toggle).not.toBeChecked();
+    await user.click(toggle);
+    await user.click(view.getByRole("button", { name: "保存" }));
+    await waitFor(() =>
+      expect(saves).toEqual([
+        {
+          name: "demo",
+          port: 9,
+          host: "127.0.0.1",
+          ignore: ["tmp/**"],
+          fulltextIndex: true,
+          fulltextMaxFileBytes: 4194304,
+          fulltextMaxTotalBytes: 209715200,
+        },
+      ]),
+    );
+    expect(view.getByRole("status")).toHaveTextContent(
+      "已保存。搜索设置立即生效；名称、端口、监听地址与忽略规则在重启 mino 后生效。",
+    );
+  });
+
+  it("keeps the old status line when only legacy fields change", async () => {
+    const user = userEvent.setup();
+    const view = render(<SessionTree />);
+    await user.click(view.getByRole("button", { name: "工作区" }));
+    const name = view.getByRole("textbox", { name: "名称" });
+    await user.clear(name);
+    await user.type(name, "renamed");
+    await user.click(view.getByRole("button", { name: "保存" }));
+    await waitFor(() =>
+      expect(view.getByRole("status")).toHaveTextContent("已保存。重启 mino 后生效。"),
+    );
+  });
+
+  it("rejects an out-of-range fulltext limit locally", async () => {
+    const user = userEvent.setup();
+    const saves: WorkspaceSave[] = [];
+    const view = render(
+      <SessionTree
+        onSave={async (body) => {
+          saves.push(body);
+        }}
+      />,
+    );
+    await user.click(view.getByRole("button", { name: "工作区" }));
+    const field = view.getByRole("textbox", { name: "单文件上限" });
+    await user.clear(field);
+    await user.type(field, "1024");
+    await user.click(view.getByRole("button", { name: "保存" }));
+    expect(view.getByRole("status")).toHaveTextContent(
+      "单文件索引上限须为 65536 到 268435456 的整数",
+    );
+    expect(saves).toHaveLength(0);
   });
 });
