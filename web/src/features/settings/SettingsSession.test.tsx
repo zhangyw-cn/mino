@@ -13,6 +13,9 @@ const workspace: WorkspaceConfig = {
   host: "127.0.0.1",
   ignore: ["tmp/**"],
   previewWidth: "wide",
+  fulltextIndex: false,
+  fulltextMaxFileBytes: 4194304,
+  fulltextMaxTotalBytes: 209715200,
 };
 
 const emptyLLM = {

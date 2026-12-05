@@ -1,3 +1,4 @@
+import { toFulltextResponse, type FulltextResponse } from "./fulltext";
 import { parsePreviewWidth, type PreviewWidth } from "./preview-width";
 
 export type WorkspaceConfig = {
@@ -6,6 +7,9 @@ export type WorkspaceConfig = {
   host: string;
   ignore: string[];
   previewWidth: PreviewWidth;
+  fulltextIndex: boolean;
+  fulltextMaxFileBytes: number;
+  fulltextMaxTotalBytes: number;
 };
 
 type ConfigResponse = {
@@ -14,6 +18,9 @@ type ConfigResponse = {
   host?: string;
   ignore?: string[] | null;
   previewWidth?: unknown;
+  fulltextIndex?: boolean;
+  fulltextMaxFileBytes?: number;
+  fulltextMaxTotalBytes?: number;
   error?: string;
 };
 
@@ -24,6 +31,11 @@ function toWorkspaceConfig(body: ConfigResponse): WorkspaceConfig {
     host: body.host ?? "",
     ignore: Array.isArray(body.ignore) ? body.ignore : [],
     previewWidth: parsePreviewWidth(body.previewWidth),
+    fulltextIndex: body.fulltextIndex === true,
+    fulltextMaxFileBytes:
+      typeof body.fulltextMaxFileBytes === "number" ? body.fulltextMaxFileBytes : 4194304,
+    fulltextMaxTotalBytes:
+      typeof body.fulltextMaxTotalBytes === "number" ? body.fulltextMaxTotalBytes : 209715200,
   };
 }
 
@@ -123,6 +135,7 @@ export type TreeNode = {
 export type WorkspaceMeta = {
   name: string;
   watchEnabled: boolean;
+  fulltext: boolean;
 };
 
 export function flattenFiles(node: TreeNode | null | undefined, out: string[] = []): string[] {
@@ -170,4 +183,13 @@ export async function fetchMeta(signal?: AbortSignal): Promise<WorkspaceMeta> {
   const response = await fetch("/api/meta", { signal });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   return response.json() as Promise<WorkspaceMeta>;
+}
+
+export async function fetchFulltext(
+  q: string,
+  signal?: AbortSignal,
+): Promise<FulltextResponse> {
+  const response = await fetch(`/api/fulltext?q=${encodeURIComponent(q)}`, { signal });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return toFulltextResponse(await response.json());
 }
