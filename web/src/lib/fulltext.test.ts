@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   formatResultSummary,
+  splitSearchPath,
   splitRanges,
   toFulltextResponse,
   type FulltextResponse,
@@ -115,5 +116,19 @@ describe("formatResultSummary", () => {
 
   it("appends the cap notice", () => {
     expect(formatResultSummary({ ...base, capped: true }, "")).toBe("共 3 个文件 · 索引已达上限");
+  });
+});
+
+describe("splitSearchPath", () => {
+  it("splits a nested path, a one-level path, and a root file", () => {
+    expect(splitSearchPath("docs/a/sample.md")).toEqual({
+      name: "sample.md",
+      directory: "docs/a",
+    });
+    expect(splitSearchPath("docs/sample.md")).toEqual({
+      name: "sample.md",
+      directory: "docs",
+    });
+    expect(splitSearchPath("sample.md")).toEqual({ name: "sample.md", directory: "" });
   });
 });

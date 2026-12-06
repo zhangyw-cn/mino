@@ -110,6 +110,12 @@ export function splitRanges(text: string, ranges: [number, number][]): Segment[]
   return out.length > 0 ? out : [{ text, hit: false }];
 }
 
+export function splitSearchPath(path: string): { name: string; directory: string } {
+  const slash = path.lastIndexOf("/");
+  if (slash < 0) return { name: path, directory: "" };
+  return { name: path.slice(slash + 1), directory: path.slice(0, slash) };
+}
+
 export function formatResultSummary(res: FulltextResponse, query: string): string {
   const trimmed = query.trim();
   const parts: string[] = [];
