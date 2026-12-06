@@ -50,7 +50,7 @@
 
 - **组字开始：** `composingRef = true`。清掉 `timerRef`。请求序号加一，并 `abort` 进行中的请求。迟到的响应因为序号不符或 signal 已中止而被丢掉。不调用 `setResponse`，不清空结果，也不把这次中止显示成「搜索失败，请重试」。
 - **组字过程中：** `onChange` 照常 `onQueryChange`，受控值跟上拼音，React 不会用旧值盖掉输入法。预约查询的 effect 看到 `composingRef` 为真就不预约。每秒刷新在触发时读 `composingRef`，为真则不调用 `run`。
-- **组字结束：** `composingRef = false`。读取 `event.currentTarget.value` 作为 `value`，用它 `onQueryChange`，并直接预约 250ms 后 `run(value)`。计时器回调使用这个 `value`，不读可能尚未提交的 `query` 状态。若这次写回让 `query` 变了，现有 effect 的清理函数会清掉这次计时，再按新 `query` 预约一次，最终只有一次请求。若 `query` 没变，effect 不重跑，直接预约的那次计时负责查询。
+- **组字结束：** `composingRef = false`。读取 `event.currentTarget.value` 作为 `value`，用它 `onQueryChange`，并直接预约 250ms 后 `run(value)`。计时器回调使用这个 `value`，不读可能尚未提交的 `query` 状态。若这次写回让 `query` 变了，effect 会在预约前清掉已有计时，再按新 `query` 预约一次，最终只有一次请求。若 `query` 没变，effect 不重跑，直接预约的那次计时负责查询。
 - **普通输入：** `onChange` 时 `nativeEvent.isComposing === false`，先把 `composingRef` 设为 false，再 `onQueryChange`。随后的 effect 按今天的规则预约。
 - **回车：** `isComposing` 时返回。否则 `run(inputRef.current.value)`。`run` 会清掉尚未发出的 250ms 计时并立即查询。
 

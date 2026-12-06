@@ -279,7 +279,7 @@ onKeyDown={(event) => {
 }}
 ```
 
-`cancelPending` 只递增请求序号并中止旧请求，不调用 `setResponse`，也不把 `failed` 设为 true。`compositionend` 的计时回调必须调用 `run(value)`，`value` 来自当时的 `event.currentTarget.value`。若这次 `onQueryChange` 让 `query` 变了，上面的 effect 会清掉这次计时再预约一次，最终一次请求。若 `query` 没变，effect 不重跑，`schedule` 的计时负责查询。
+`cancelPending` 只递增请求序号并中止旧请求，不调用 `setResponse`，也不把 `failed` 设为 true。`compositionend` 的计时回调必须调用 `run(value)`，`value` 来自当时的 `event.currentTarget.value`。若这次 `onQueryChange` 让 `query` 变了，上面的 effect 会在预约前清掉已有计时再预约一次，最终一次请求。若 `query` 没变，effect 不重跑，`schedule` 的计时负责查询。
 
 - [ ] **Step 4: Run test to verify it passes**
 

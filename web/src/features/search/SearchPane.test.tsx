@@ -232,6 +232,27 @@ describe("SearchPane", () => {
     fireEvent.input(box, { target: { value: "你h" }, isComposing: true });
     fireEvent.compositionEnd(box, { target: { value: "你好" } });
     fireEvent.keyDown(box, { key: "Enter" });
+    await vi.advanceTimersByTimeAsync(300);
     expect(calls.map(queryOf)).toEqual(["你", "你好"]);
+  });
+
+  it("searches the edited string when a plain edit follows the commit", async () => {
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
+      calls.push(String(input));
+      return Promise.resolve(json(hit));
+    });
+
+    const view = render(<SearchHarness initialQuery="你" />);
+    await vi.advanceTimersByTimeAsync(300);
+    const box = view.getByRole("searchbox");
+    fireEvent.compositionStart(box);
+    fireEvent.input(box, { target: { value: "你h" }, isComposing: true });
+    fireEvent.input(box, { target: { value: "你好" }, isComposing: true });
+    fireEvent.compositionEnd(box);
+    await vi.advanceTimersByTimeAsync(100);
+    fireEvent.input(box, { target: { value: "你" } });
+    await vi.advanceTimersByTimeAsync(300);
+    expect(calls.map(queryOf)).toEqual(["你", "你"]);
   });
 });

@@ -158,6 +158,7 @@ export function SearchPane({
 
   useEffect(() => {
     if (!enabled || composingRef.current) return;
+    if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => run(query), DEBOUNCE_MS);
     return () => {
       if (timerRef.current) clearTimeout(timerRef.current);
