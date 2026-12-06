@@ -127,7 +127,7 @@ describe("SearchPane", () => {
 
     const view = render(<SearchHarness initialQuery="你" />);
     await vi.advanceTimersByTimeAsync(300);
-    expect(await view.findByText("docs/sample.md")).toBeTruthy();
+    expect(await view.findByText("sample.md")).toBeTruthy();
 
     const box = view.getByRole("searchbox");
     fireEvent.compositionStart(box);
@@ -162,7 +162,7 @@ describe("SearchPane", () => {
     await vi.advanceTimersByTimeAsync(300);
     expect(calls.map(queryOf)).toEqual(["你"]);
     pending[0](json(hit));
-    expect(await view.findByText("docs/sample.md")).toBeTruthy();
+    expect(await view.findByText("sample.md")).toBeTruthy();
 
     fireEvent.input(view.getByRole("searchbox"), { target: { value: "mino" } });
     await vi.advanceTimersByTimeAsync(300);
@@ -175,7 +175,7 @@ describe("SearchPane", () => {
     await act(async () => {
       await Promise.resolve();
     });
-    expect(view.getByText("docs/sample.md")).toBeTruthy();
+    expect(view.getByText("sample.md")).toBeTruthy();
     expect(view.queryByText("没有匹配的内容")).toBeNull();
     expect(view.queryByText("搜索失败，请重试")).toBeNull();
   });
@@ -189,7 +189,7 @@ describe("SearchPane", () => {
 
     const view = render(<SearchHarness initialQuery="你" />);
     await vi.advanceTimersByTimeAsync(300);
-    expect(await view.findByText("docs/sample.md")).toBeTruthy();
+    expect(await view.findByText("sample.md")).toBeTruthy();
     await vi.advanceTimersByTimeAsync(1000);
     expect(calls.map(queryOf)).toEqual(["你", "你"]);
 
@@ -254,5 +254,84 @@ describe("SearchPane", () => {
     fireEvent.input(box, { target: { value: "你" } });
     await vi.advanceTimersByTimeAsync(300);
     expect(calls.map(queryOf)).toEqual(["你", "你"]);
+  });
+
+  it("shows the file name, directory, and match badge", async () => {
+    vi.stubGlobal("fetch", () => Promise.resolve(json(hit)));
+    const view = render(
+      <SearchPane enabled onEnable={() => {}} onOpenPath={() => {}} focusToken={0} query="全文" onQueryChange={() => {}} />,
+    );
+    await vi.advanceTimersByTimeAsync(300);
+    const file = await view.findByTitle("docs/sample.md");
+    expect(file).toHaveTextContent("sample.md");
+    expect(file).toHaveTextContent("docs");
+    expect(file.querySelector("span.border-split")).toHaveTextContent("3");
+    expect(view.getByRole("searchbox").parentElement?.className).toContain("border-line");
+    expect(view.getByRole("searchbox").parentElement?.className).toContain("bg-canvas");
+    expect(view.getByRole("searchbox").parentElement?.className).toContain("h-settings");
+  });
+
+  it("draws tree lines on snippets and moves the summary into the file row when collapsed", async () => {
+    vi.stubGlobal("fetch", () => Promise.resolve(json(hit)));
+    const view = render(
+      <SearchPane enabled onEnable={() => {}} onOpenPath={() => {}} focusToken={0} query="全文" onQueryChange={() => {}} />,
+    );
+    await vi.advanceTimersByTimeAsync(300);
+    const file = await view.findByTitle("docs/sample.md");
+    const snippet = view.getByTitle("全文搜索支持索引");
+    expect(file).not.toHaveTextContent("全文搜索支持索引");
+    expect(snippet.querySelector(".mino-tree-lines")).not.toBeNull();
+
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(file);
+    expect(view.queryByTitle("全文搜索支持索引")).toBeNull();
+    expect(file).toHaveTextContent("全文搜索支持索引");
+    expect(file.querySelector(".mino-tree-lines")).toBeNull();
+  });
+
+  it("omits the directory for a root file and shows truncation on its own line", async () => {
+    vi.stubGlobal("fetch", () =>
+      Promise.resolve(
+        json({
+          ...hit,
+          results: [
+            {
+              path: "README.md",
+              matches: 1,
+              truncated: true,
+              snippets: [{ text: "根上的命中", ranges: [[0, 1]] }],
+            },
+          ],
+        }),
+      ),
+    );
+    const view = render(
+      <SearchPane enabled onEnable={() => {}} onOpenPath={() => {}} focusToken={0} query="根" onQueryChange={() => {}} />,
+    );
+    await vi.advanceTimersByTimeAsync(300);
+    const file = await view.findByTitle("README.md");
+    expect(file).toHaveTextContent("README.md");
+    expect(file).toHaveTextContent("仅索引了一部分");
+    expect(file).not.toHaveTextContent("docs");
+  });
+
+  it("appends truncation to the directory and draws no lines when a file has no snippets", async () => {
+    vi.stubGlobal("fetch", () =>
+      Promise.resolve(
+        json({
+          ...hit,
+          results: [
+            { path: "docs/sample.md", matches: 2, truncated: true, snippets: [] },
+          ],
+        }),
+      ),
+    );
+    const view = render(
+      <SearchPane enabled onEnable={() => {}} onOpenPath={() => {}} focusToken={0} query="全文" onQueryChange={() => {}} />,
+    );
+    await vi.advanceTimersByTimeAsync(300);
+    const file = await view.findByTitle("docs/sample.md");
+    expect(file).toHaveTextContent("docs · 仅索引了一部分");
+    expect(file.querySelector(".mino-tree-lines")).toBeNull();
+    expect(view.container.querySelector("[data-search-row] .mino-tree-lines")).toBeNull();
   });
 });

@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Icon, fileIconName } from "../../components/Icon";
+import { TreeLines } from "../../components/TreeLines";
 import { fetchFulltext } from "../../lib/api";
 import {
   formatResultSummary,
   splitRanges,
+  splitSearchPath,
   type FulltextResponse,
   type SearchFileResult,
 } from "../../lib/fulltext";
@@ -54,6 +56,12 @@ function FileRow({
   onToggle: () => void;
   onOpen: () => void;
 }) {
+  const { name, directory } = splitSearchPath(file.path);
+  const summary = file.snippets[0];
+  const note =
+    directory && file.truncated
+      ? `${directory} · 仅索引了一部分`
+      : directory || (file.truncated ? "仅索引了一部分" : "");
   return (
     <li>
       <button
@@ -61,15 +69,32 @@ function FileRow({
         aria-expanded={expanded}
         data-search-row=""
         title={file.path}
-        className="mino-list-row flex h-row-lg w-full items-center gap-2 px-2 text-left text-body text-fg"
+        className="mino-list-row relative flex w-full flex-col items-stretch text-left text-body text-fg"
         onClick={onToggle}
       >
-        <Icon name={fileIconName(file.path)} size={16} />
-        <span className="min-w-0 truncate">{file.path}</span>
-        {file.truncated ? (
-          <span className="shrink-0 text-caption text-muted">· 仅索引了一部分</span>
+        <TreeLines
+          depth={0}
+          isLast
+          ancestorLastFlags={[]}
+          showFolderStub={expanded && file.snippets.length > 0}
+        />
+        <span className="flex h-row items-center gap-1 pr-2" style={{ paddingLeft: 8 }}>
+          <Icon name={fileIconName(file.path)} size={16} />
+          <span className="min-w-0 truncate">{name}</span>
+          <span className="ml-auto shrink-0 rounded-icon border border-split bg-subtle px-1.5 text-caption text-muted">
+            {file.matches}
+          </span>
+        </span>
+        {note ? (
+          <span className="truncate pr-2 text-caption text-muted" style={{ paddingLeft: 28 }}>
+            {note}
+          </span>
         ) : null}
-        <span className="ml-auto shrink-0 text-caption text-muted">{file.matches}</span>
+        {!expanded && summary ? (
+          <span className="truncate pr-2 text-ui text-muted" style={{ paddingLeft: 28 }}>
+            <SnippetLine text={summary.text} ranges={summary.ranges} />
+          </span>
+        ) : null}
       </button>
       {expanded ? (
         <ul>
@@ -79,9 +104,16 @@ function FileRow({
                 type="button"
                 data-search-row=""
                 title={snippet.text}
-                className="mino-list-row flex h-row w-full items-center truncate py-0 pl-8 pr-2 text-left text-ui text-muted"
+                className="mino-list-row relative flex h-row w-full items-center truncate pr-2 text-left text-ui text-muted"
+                style={{ paddingLeft: 24 }}
                 onClick={onOpen}
               >
+                <TreeLines
+                  depth={1}
+                  isLast={index === file.snippets.length - 1}
+                  ancestorLastFlags={[]}
+                  showFolderStub={false}
+                />
                 <span className="truncate">
                   <SnippetLine text={snippet.text} ranges={snippet.ranges} />
                 </span>
@@ -232,43 +264,45 @@ export function SearchPane({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex h-settings shrink-0 items-center gap-1.5 px-2">
-        <Icon name="search" size={14} className="text-muted" />
-        <input
-          ref={inputRef}
-          type="search"
-          role="searchbox"
-          aria-label="搜索内容"
-          placeholder="在工作区里搜索"
-          autoComplete="off"
-          className="min-w-0 flex-1 bg-transparent text-body text-fg outline-none placeholder:text-muted"
-          value={query}
-          onCompositionStart={() => {
-            composingRef.current = true;
-            cancelPending();
-          }}
-          onCompositionEnd={(event) => {
-            composingRef.current = false;
-            const value = event.currentTarget.value;
-            onQueryChange(value);
-            schedule(value);
-          }}
-          onChange={(event) => {
-            const native = event.nativeEvent;
-            if (!("isComposing" in native && native.isComposing)) composingRef.current = false;
-            onQueryChange(event.target.value);
-          }}
-          onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing) return;
-            if (event.key === "Enter") {
-              event.preventDefault();
-              run(inputRef.current?.value ?? query);
-            } else if (event.key === "ArrowDown") {
-              event.preventDefault();
-              listRef.current?.querySelector<HTMLButtonElement>("[data-search-row]")?.focus();
-            }
-          }}
-        />
+      <div className="px-2 py-1">
+        <div className="flex h-settings items-center gap-1.5 rounded-control border border-line bg-canvas px-2.5">
+          <Icon name="search" size={14} className="shrink-0 text-muted" />
+          <input
+            ref={inputRef}
+            type="search"
+            role="searchbox"
+            aria-label="搜索内容"
+            placeholder="在工作区里搜索"
+            autoComplete="off"
+            className="min-w-0 flex-1 bg-transparent text-body text-fg outline-none placeholder:text-muted"
+            value={query}
+            onCompositionStart={() => {
+              composingRef.current = true;
+              cancelPending();
+            }}
+            onCompositionEnd={(event) => {
+              composingRef.current = false;
+              const value = event.currentTarget.value;
+              onQueryChange(value);
+              schedule(value);
+            }}
+            onChange={(event) => {
+              const native = event.nativeEvent;
+              if (!("isComposing" in native && native.isComposing)) composingRef.current = false;
+              onQueryChange(event.target.value);
+            }}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing) return;
+              if (event.key === "Enter") {
+                event.preventDefault();
+                run(inputRef.current?.value ?? query);
+              } else if (event.key === "ArrowDown") {
+                event.preventDefault();
+                listRef.current?.querySelector<HTMLButtonElement>("[data-search-row]")?.focus();
+              }
+            }}
+          />
+        </div>
       </div>
       <div className="flex h-header shrink-0 items-center px-2 text-caption text-muted">
         {status}
