@@ -1,6 +1,7 @@
 import { useId } from "react";
 import { keyLine } from "./model-form";
 import { SettingsField } from "./SettingsField";
+import { SettingsGroup } from "./SettingsGroup";
 import { useSettingsSession } from "./SettingsSession";
 
 const PROTOCOLS = [
@@ -20,81 +21,85 @@ export function ModelSettings() {
         void session.saveModel();
       }}
     >
-      <SettingsField label="显示名" caption="这套连接在设置里的名字。">
-        <input
-          className="h-settings w-full rounded-control border border-line bg-canvas px-2.5"
-          value={session.displayName}
-          disabled={session.modelSaving}
-          onChange={(event) => session.editDisplayName(event.target.value)}
-        />
-      </SettingsField>
-      <SettingsField label="API 地址" caption="OpenAI 兼容填到 /v1。Anthropic 填源站根。">
-        <input
-          className="h-settings w-full rounded-control border border-line bg-canvas px-2.5"
-          value={session.baseUrl}
-          disabled={session.modelSaving}
-          onChange={(event) => session.editBaseUrl(event.target.value)}
-        />
-      </SettingsField>
-      <SettingsField
-        label="协议"
-        labelId={protocolLabelId}
-        caption="OpenAI 走 Chat Completions。Anthropic 走 Messages。"
-      >
-        <div
-          role="radiogroup"
-          aria-labelledby={protocolLabelId}
-          className="flex h-settings w-fit overflow-hidden rounded-control border border-line"
-        >
-          {PROTOCOLS.map((item) => (
-            <label
-              key={item.value}
-              className={`mino-segment flex items-center border-r border-line px-2 last:border-r-0 ${
-                session.protocol === item.value ? "mino-selected" : ""
-              }`}
+      <SettingsGroup title="连接">
+        <div className="flex flex-col gap-3">
+          <SettingsField label="显示名" caption="这套连接在设置里的名字。">
+            <input
+              className="h-settings w-full rounded-control border border-line bg-canvas px-2.5"
+              value={session.displayName}
+              disabled={session.modelSaving}
+              onChange={(event) => session.editDisplayName(event.target.value)}
+            />
+          </SettingsField>
+          <SettingsField label="API 地址" caption="OpenAI 兼容填到 /v1。Anthropic 填源站根。">
+            <input
+              className="h-settings w-full rounded-control border border-line bg-canvas px-2.5"
+              value={session.baseUrl}
+              disabled={session.modelSaving}
+              onChange={(event) => session.editBaseUrl(event.target.value)}
+            />
+          </SettingsField>
+          <SettingsField
+            label="协议"
+            labelId={protocolLabelId}
+            caption="OpenAI 走 Chat Completions。Anthropic 走 Messages。"
+          >
+            <div
+              role="radiogroup"
+              aria-labelledby={protocolLabelId}
+              className="flex h-settings w-fit overflow-hidden rounded-control border border-line"
             >
-              <input
-                className="sr-only"
-                type="radio"
-                name="llm-protocol"
-                value={item.value}
-                checked={session.protocol === item.value}
-                disabled={session.modelSaving}
-                onChange={() => session.editProtocol(item.value)}
-              />
-              {item.label}
-            </label>
-          ))}
+              {PROTOCOLS.map((item) => (
+                <label
+                  key={item.value}
+                  className={`mino-segment flex items-center border-r border-line px-2 last:border-r-0 ${
+                    session.protocol === item.value ? "mino-selected" : ""
+                  }`}
+                >
+                  <input
+                    className="sr-only"
+                    type="radio"
+                    name="llm-protocol"
+                    value={item.value}
+                    checked={session.protocol === item.value}
+                    disabled={session.modelSaving}
+                    onChange={() => session.editProtocol(item.value)}
+                  />
+                  {item.label}
+                </label>
+              ))}
+            </div>
+          </SettingsField>
+          <SettingsField
+            label="API 密钥"
+            caption="只写在本机。留空表示不修改。"
+            after={
+              <>
+                <p className="mt-1 text-caption text-muted">{line}</p>
+                {line === "已填写" ? (
+                  <button
+                    type="button"
+                    className="mino-chrome-button mt-2 h-settings w-fit rounded-control border border-line px-2.5"
+                    disabled={session.modelSaving}
+                    onClick={session.clearStoredKey}
+                  >
+                    清除密钥
+                  </button>
+                ) : null}
+              </>
+            }
+          >
+            <input
+              className="h-settings w-full rounded-control border border-line bg-canvas px-2.5"
+              type="password"
+              autoComplete="new-password"
+              value={session.keyInput}
+              disabled={session.modelSaving}
+              onChange={(event) => session.editKey(event.target.value)}
+            />
+          </SettingsField>
         </div>
-      </SettingsField>
-      <SettingsField
-        label="API 密钥"
-        caption="只写在本机。留空表示不修改。"
-        after={
-          <>
-            <p className="mt-1 text-caption text-muted">{line}</p>
-            {line === "已填写" ? (
-              <button
-                type="button"
-                className="mino-chrome-button mt-2 h-settings w-fit rounded-control border border-line px-2.5"
-                disabled={session.modelSaving}
-                onClick={session.clearStoredKey}
-              >
-                清除密钥
-              </button>
-            ) : null}
-          </>
-        }
-      >
-        <input
-          className="h-settings w-full rounded-control border border-line bg-canvas px-2.5"
-          type="password"
-          autoComplete="new-password"
-          value={session.keyInput}
-          disabled={session.modelSaving}
-          onChange={(event) => session.editKey(event.target.value)}
-        />
-      </SettingsField>
+      </SettingsGroup>
       <div className="flex flex-col gap-3">
         <div className="text-body text-fg">模型</div>
         {session.modelRows.map((row, index) => (

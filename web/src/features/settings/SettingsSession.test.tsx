@@ -781,4 +781,37 @@ describe("SettingsSession", () => {
     );
     expect(saves).toHaveLength(0);
   });
+
+  it("groups related settings into cards without repeating single-field titles", async () => {
+    const user = userEvent.setup();
+    const view = render(<SessionTree />);
+
+    expect(view.getAllByText("预览宽度")).toHaveLength(1);
+    expect(view.getByRole("radiogroup", { name: "预览宽度" })).toBeTruthy();
+    const previewCard = view.getByText("预览宽度").closest("section");
+    expect(previewCard?.className).toContain("rounded-[8px]");
+    expect(previewCard?.className).toContain("border-split");
+    expect(previewCard?.className).toContain("bg-subtle");
+    expect(previewCard?.className).toContain("p-3");
+
+    await user.click(view.getByRole("button", { name: "工作区" }));
+    expect(view.getByText("服务")).toBeTruthy();
+    expect(view.getAllByText("忽略规则")).toHaveLength(1);
+    expect(view.getAllByText("全文搜索")).toHaveLength(1);
+    expect(view.getByRole("textbox", { name: "忽略规则" })).toBeTruthy();
+    expect(view.getByRole("checkbox", { name: "全文搜索" })).toBeTruthy();
+    expect(view.getByRole("textbox", { name: "名称" })).toBeTruthy();
+    expect(view.getByRole("textbox", { name: "端口" })).toBeTruthy();
+    expect(view.getByRole("textbox", { name: "监听地址" })).toBeTruthy();
+    const service = view.getByText("服务").closest("section");
+    expect(service?.className).toContain("bg-subtle");
+    expect(service?.className).toContain("p-3");
+
+    await user.click(view.getByRole("button", { name: "模型" }));
+    const connection = view.getByText("连接").closest("section");
+    expect(connection?.className).toContain("rounded-[8px]");
+    expect(connection?.className).toContain("border-split");
+    expect(view.getByRole("textbox", { name: "显示名" })).toBeTruthy();
+    expect(view.getByText("每条包含模型 ID 和显示名。对话使用标为默认的那一条。")).toBeTruthy();
+  });
 });

@@ -7,6 +7,7 @@ export type SettingsFieldProps = {
   error?: string | null;
   labelId?: string;
   after?: ReactNode;
+  omitLabel?: boolean;
 };
 
 export function SettingsField({
@@ -16,10 +17,13 @@ export function SettingsField({
   error,
   labelId,
   after,
+  omitLabel = false,
 }: SettingsFieldProps) {
   return (
     <div className="flex flex-col">
-      {labelId ? (
+      {omitLabel ? (
+        children
+      ) : labelId ? (
         <>
           <span id={labelId} className="text-body text-fg">
             {label}
