@@ -1,4 +1,5 @@
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { useState } from "react";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
@@ -26,6 +27,24 @@ const hit = {
     },
   ],
 };
+
+function SearchHarness({ initialQuery }: { initialQuery: string }) {
+  const [query, setQuery] = useState(initialQuery);
+  return (
+    <SearchPane
+      enabled
+      onEnable={() => {}}
+      onOpenPath={() => {}}
+      focusToken={0}
+      query={query}
+      onQueryChange={setQuery}
+    />
+  );
+}
+
+function queryOf(url: string) {
+  return new URL(url, "http://localhost").searchParams.get("q");
+}
 
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -97,5 +116,122 @@ describe("SearchPane", () => {
     );
     await vi.advanceTimersByTimeAsync(300);
     expect(await view.findByText("搜索失败，请重试")).toBeTruthy();
+  });
+
+  it("searches the committed Chinese string after composition", async () => {
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
+      calls.push(String(input));
+      return Promise.resolve(json(hit));
+    });
+
+    const view = render(<SearchHarness initialQuery="你" />);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(await view.findByText("docs/sample.md")).toBeTruthy();
+
+    const box = view.getByRole("searchbox");
+    fireEvent.compositionStart(box);
+    fireEvent.input(box, { target: { value: "你h" }, isComposing: true });
+    await vi.advanceTimersByTimeAsync(300);
+
+    fireEvent.input(box, { target: { value: "你好" }, isComposing: true });
+    fireEvent.compositionEnd(box);
+    await vi.advanceTimersByTimeAsync(300);
+
+    fireEvent.input(box, { target: { value: "" } });
+    await vi.advanceTimersByTimeAsync(300);
+    fireEvent.compositionStart(box);
+    fireEvent.input(box, { target: { value: "你" }, isComposing: true });
+    fireEvent.compositionEnd(box);
+    await vi.advanceTimersByTimeAsync(300);
+
+    expect(calls.map(queryOf)).toEqual(["你", "你好", "", "你"]);
+  });
+
+  it("ignores an in-flight response after composition starts", async () => {
+    const calls: string[] = [];
+    const pending: Array<(value: Response) => void> = [];
+    vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
+      calls.push(String(input));
+      return new Promise<Response>((resolve) => {
+        pending.push(resolve);
+      });
+    });
+
+    const view = render(<SearchHarness initialQuery="你" />);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(calls.map(queryOf)).toEqual(["你"]);
+    pending[0](json(hit));
+    expect(await view.findByText("docs/sample.md")).toBeTruthy();
+
+    fireEvent.input(view.getByRole("searchbox"), { target: { value: "mino" } });
+    await vi.advanceTimersByTimeAsync(300);
+    expect(calls.map(queryOf)).toEqual(["你", "mino"]);
+
+    fireEvent.compositionStart(view.getByRole("searchbox"));
+    pending[1](
+      json({ enabled: true, building: false, indexed: 1, total: 1, capped: false, results: [] }),
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(view.getByText("docs/sample.md")).toBeTruthy();
+    expect(view.queryByText("没有匹配的内容")).toBeNull();
+    expect(view.queryByText("搜索失败，请重试")).toBeNull();
+  });
+
+  it("does not poll while a composition is in progress", async () => {
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
+      calls.push(String(input));
+      return Promise.resolve(json({ ...hit, building: true }));
+    });
+
+    const view = render(<SearchHarness initialQuery="你" />);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(await view.findByText("docs/sample.md")).toBeTruthy();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(calls.map(queryOf)).toEqual(["你", "你"]);
+
+    const box = view.getByRole("searchbox");
+    fireEvent.compositionStart(box);
+    fireEvent.input(box, { target: { value: "你h" }, isComposing: true });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(calls.map(queryOf)).toEqual(["你", "你"]);
+  });
+
+  it("resumes searching when compositionend never arrives", async () => {
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
+      calls.push(String(input));
+      return Promise.resolve(json(hit));
+    });
+
+    const view = render(<SearchHarness initialQuery="你" />);
+    await vi.advanceTimersByTimeAsync(300);
+    const box = view.getByRole("searchbox");
+    fireEvent.compositionStart(box);
+    fireEvent.input(box, { target: { value: "你h" }, isComposing: true });
+    await vi.advanceTimersByTimeAsync(300);
+    fireEvent.input(box, { target: { value: "你好" } });
+    await vi.advanceTimersByTimeAsync(300);
+    expect(calls.map(queryOf)).toEqual(["你", "你好"]);
+  });
+
+  it("enter searches the input value immediately after composition", async () => {
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
+      calls.push(String(input));
+      return Promise.resolve(json(hit));
+    });
+
+    const view = render(<SearchHarness initialQuery="你" />);
+    await vi.advanceTimersByTimeAsync(300);
+    const box = view.getByRole("searchbox");
+    fireEvent.compositionStart(box);
+    fireEvent.input(box, { target: { value: "你h" }, isComposing: true });
+    fireEvent.compositionEnd(box, { target: { value: "你好" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(calls.map(queryOf)).toEqual(["你", "你好"]);
   });
 });

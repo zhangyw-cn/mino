@@ -138,17 +138,39 @@ export function SearchPane({
       });
   }, [onEnabledChange]);
 
+  const cancelPending = () => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    requestId.current += 1;
+    abortRef.current?.abort();
+    abortRef.current = null;
+  };
+
+  const schedule = (value: string) => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    timerRef.current = setTimeout(() => run(value), DEBOUNCE_MS);
+  };
+
   useEffect(() => {
     if (!enabled || composingRef.current) return;
     timerRef.current = setTimeout(() => run(query), DEBOUNCE_MS);
     return () => {
       if (timerRef.current) clearTimeout(timerRef.current);
+      timerRef.current = null;
     };
   }, [enabled, query, refreshToken, run]);
 
   useEffect(() => {
     if (!enabled || !response?.building) return;
-    const handle = setInterval(() => run(query), 1000);
+    const handle = setInterval(() => {
+      if (composingRef.current) return;
+      run(query);
+    }, 1000);
     return () => clearInterval(handle);
   }, [enabled, query, response?.building, run]);
 
@@ -222,16 +244,24 @@ export function SearchPane({
           value={query}
           onCompositionStart={() => {
             composingRef.current = true;
+            cancelPending();
           }}
-          onCompositionEnd={() => {
+          onCompositionEnd={(event) => {
             composingRef.current = false;
+            const value = event.currentTarget.value;
+            onQueryChange(value);
+            schedule(value);
           }}
-          onChange={(event) => onQueryChange(event.target.value)}
+          onChange={(event) => {
+            const native = event.nativeEvent;
+            if (!("isComposing" in native && native.isComposing)) composingRef.current = false;
+            onQueryChange(event.target.value);
+          }}
           onKeyDown={(event) => {
             if (event.nativeEvent.isComposing) return;
             if (event.key === "Enter") {
               event.preventDefault();
-              run(query);
+              run(inputRef.current?.value ?? query);
             } else if (event.key === "ArrowDown") {
               event.preventDefault();
               listRef.current?.querySelector<HTMLButtonElement>("[data-search-row]")?.focus();
