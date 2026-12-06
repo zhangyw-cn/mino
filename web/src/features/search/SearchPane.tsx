@@ -58,10 +58,6 @@ function FileRow({
 }) {
   const { name, directory } = splitSearchPath(file.path);
   const summary = file.snippets[0];
-  const note =
-    directory && file.truncated
-      ? `${directory} · 仅索引了一部分`
-      : directory || (file.truncated ? "仅索引了一部分" : "");
   return (
     <li>
       <button
@@ -85,9 +81,12 @@ function FileRow({
             {file.matches}
           </span>
         </span>
-        {note ? (
-          <span className="truncate pr-2 text-caption text-muted" style={{ paddingLeft: 28 }}>
-            {note}
+        {directory || file.truncated ? (
+          <span className="flex min-w-0 items-center pr-2 text-caption text-muted" style={{ paddingLeft: 28 }}>
+            {directory ? <span className="min-w-0 truncate">{directory}</span> : null}
+            {file.truncated ? (
+              <span className="shrink-0">{directory ? " · 仅索引了一部分" : "仅索引了一部分"}</span>
+            ) : null}
           </span>
         ) : null}
         {!expanded && summary ? (

@@ -330,7 +330,11 @@ describe("SearchPane", () => {
     );
     await vi.advanceTimersByTimeAsync(300);
     const file = await view.findByTitle("docs/sample.md");
-    expect(file).toHaveTextContent("docs · 仅索引了一部分");
+    const directory = [...file.querySelectorAll("span")].find((el) => el.textContent === "docs");
+    const warning = [...file.querySelectorAll("span")].find((el) => el.textContent === " · 仅索引了一部分");
+    expect(directory?.className).toContain("truncate");
+    expect(warning?.className).toContain("shrink-0");
+    expect(warning?.className).not.toContain("truncate");
     expect(file.querySelector(".mino-tree-lines")).toBeNull();
     expect(view.container.querySelector("[data-search-row] .mino-tree-lines")).toBeNull();
   });
