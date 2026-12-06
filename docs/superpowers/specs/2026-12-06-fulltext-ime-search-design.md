@@ -72,4 +72,4 @@
 
 ## 文档
 
-`docs/search.md` 里「输入后 250ms 自动查询」那一句补上：中文输入法组字过程中不查询，上屏后再按这个规则查询。现有文档测试要求文件里仍包含 `GET /api/fulltext`、三个 `fulltext_*` 键、`ranges`、`Ctrl`、`bigram`，这些字符串保留。
+`docs/search.md` 里「输入后 250ms 自动查询」那一句补上：中文输入法组字过程中不查询，上屏后 250ms 自动查询，不需要按回车。现有文档测试要求文件里仍包含 `GET /api/fulltext`、三个 `fulltext_*` 键、`ranges`、`Ctrl`、`bigram`，这些字符串保留。
