@@ -67,6 +67,7 @@ func TestSearchDocsDescribeTheIndex(t *testing.T) {
 	for _, want := range []string{
 		"GET /api/fulltext", "fulltext_index", "fulltext_max_file_bytes",
 		"fulltext_max_total_bytes", "ranges", "Ctrl", "bigram",
+		"中文输入法组字过程中不查询",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("docs/search.md missing %q", want)
