@@ -34,6 +34,7 @@ type Server struct {
 	mdViewer *template.Template
 
 	mu           sync.RWMutex
+	configMu     sync.Mutex
 	watchEnabled bool
 	allowedHosts map[string]struct{}
 	httpClient   *http.Client
@@ -142,7 +143,7 @@ func (s *Server) fulltext() *fulltext.Service {
 // "fulltext" field mirrors fulltext_index, not the presence of the service.
 func (s *Server) fulltextEnabled() bool {
 	ft := s.fulltext()
-	return ft != nil && ft.Query("").Enabled
+	return ft != nil && ft.Enabled()
 }
 
 func (s *Server) treeHandler(w http.ResponseWriter, _ *http.Request) {
@@ -176,7 +177,10 @@ func (s *Server) fulltextHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, fulltext.Result{Enabled: false, Files: []fulltext.FileResult{}})
 		return
 	}
-	writeJSON(w, ft.Query(r.URL.Query().Get("q")))
+	if err := r.Context().Err(); err != nil {
+		return
+	}
+	writeJSON(w, ft.QueryContext(r.Context(), r.URL.Query().Get("q")))
 }
 
 type configJSON struct {
@@ -247,6 +251,10 @@ func (s *Server) patchConfig(w http.ResponseWriter, r *http.Request) {
 		writeConfigError(w, http.StatusBadRequest, "请求无效")
 		return
 	}
+	// Apply and Configure share one lock so two overlapping saves cannot leave
+	// the file saying the index is off while the running service has it on.
+	s.configMu.Lock()
+	defer s.configMu.Unlock()
 	cfg, err := config.Apply(s.root, config.Patch{
 		Name:         body.Name,
 		Port:         body.Port,

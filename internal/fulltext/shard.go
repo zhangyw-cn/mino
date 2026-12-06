@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path"
@@ -21,6 +22,7 @@ type Shard struct {
 	SHA       string   `json:"sha"`
 	Renderer  string   `json:"renderer"`
 	Truncated bool     `json:"truncated"`
+	FileBytes int64    `json:"file_bytes,omitempty"`
 	Lines     []string `json:"lines"`
 }
 
@@ -112,6 +114,10 @@ func (s *ShardStore) Clear() error {
 // Load reads every shard, deleting files that are unreadable or carry another
 // version. A missing directory is not an error.
 func (s *ShardStore) Load() ([]Shard, error) {
+	return s.load(func() bool { return false })
+}
+
+func (s *ShardStore) load(stop func() bool) ([]Shard, error) {
 	if _, err := os.Stat(s.dir); err != nil {
 		if os.IsNotExist(err) {
 			return nil, nil
@@ -120,6 +126,9 @@ func (s *ShardStore) Load() ([]Shard, error) {
 	}
 	out := make([]Shard, 0, 16)
 	err := filepath.WalkDir(s.dir, func(p string, d os.DirEntry, walkErr error) error {
+		if stop() {
+			return errStopLoad
+		}
 		if walkErr != nil || d == nil || d.IsDir() || filepath.Ext(p) != ".json" {
 			return nil
 		}
@@ -135,8 +144,10 @@ func (s *ShardStore) Load() ([]Shard, error) {
 		out = append(out, sh)
 		return nil
 	})
-	if err != nil {
+	if err != nil && !errors.Is(err, errStopLoad) {
 		return nil, err
 	}
 	return out, nil
 }
+
+var errStopLoad = errors.New("fulltext: shard load stopped")

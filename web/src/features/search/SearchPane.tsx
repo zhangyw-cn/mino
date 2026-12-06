@@ -22,6 +22,9 @@ export type SearchPaneProps = {
   focusToken: number;
   query: string;
   onQueryChange: (next: string) => void;
+  /** Bump to re-run the current query (file changes, or the index is still building). */
+  refreshToken?: number;
+  onEnabledChange?: (enabled: boolean) => void;
 };
 
 function SnippetLine({ text, ranges }: { text: string; ranges: [number, number][] }) {
@@ -56,6 +59,7 @@ function FileRow({
       <button
         type="button"
         aria-expanded={expanded}
+        data-search-row=""
         title={file.path}
         className="mino-list-row flex h-row-lg w-full items-center gap-2 px-2 text-left text-body text-fg"
         onClick={onToggle}
@@ -73,6 +77,7 @@ function FileRow({
             <li key={index}>
               <button
                 type="button"
+                data-search-row=""
                 title={snippet.text}
                 className="mino-list-row flex h-row w-full items-center truncate py-0 pl-8 pr-2 text-left text-ui text-muted"
                 onClick={onOpen}
@@ -96,15 +101,25 @@ export function SearchPane({
   focusToken,
   query,
   onQueryChange,
+  refreshToken = 0,
+  onEnabledChange,
 }: SearchPaneProps) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const disabledRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const requestId = useRef(0);
+  const composingRef = useRef(false);
   const [response, setResponse] = useState<FulltextResponse | null>(null);
   const [failed, setFailed] = useState(false);
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
 
   const run = useCallback((value: string) => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
     const id = ++requestId.current;
     abortRef.current?.abort();
     const controller = new AbortController();
@@ -114,33 +129,58 @@ export function SearchPane({
         if (requestId.current !== id) return;
         setResponse(next);
         setFailed(false);
+        onEnabledChange?.(next.enabled);
       })
       .catch((error) => {
         if (controller.signal.aborted || requestId.current !== id) return;
         console.error("Full-text search failed", error);
         setFailed(true);
       });
-  }, []);
+  }, [onEnabledChange]);
 
   useEffect(() => {
-    if (!enabled) return;
-    const handle = setTimeout(() => run(query), DEBOUNCE_MS);
-    return () => clearTimeout(handle);
-  }, [enabled, query, run]);
+    if (!enabled || composingRef.current) return;
+    timerRef.current = setTimeout(() => run(query), DEBOUNCE_MS);
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+    };
+  }, [enabled, query, refreshToken, run]);
 
   useEffect(() => {
-    if (!enabled) return;
-    inputRef.current?.focus();
-    inputRef.current?.select();
+    if (!enabled || !response?.building) return;
+    const handle = setInterval(() => run(query), 1000);
+    return () => clearInterval(handle);
+  }, [enabled, query, response?.building, run]);
+
+  useEffect(() => {
+    if (focusToken === 0) return;
+    if (enabled) {
+      inputRef.current?.focus();
+      inputRef.current?.select();
+      return;
+    }
+    disabledRef.current?.focus();
   }, [enabled, focusToken]);
+
+  const moveRow = (from: HTMLElement, delta: number) => {
+    const rows = [...(listRef.current?.querySelectorAll<HTMLButtonElement>("[data-search-row]") ?? [])];
+    const index = rows.indexOf(from as HTMLButtonElement);
+    const next = rows[index + delta];
+    if (next) next.focus();
+    else if (delta < 0) inputRef.current?.focus();
+  };
 
   useEffect(() => {
     return () => abortRef.current?.abort();
   }, []);
 
-  if (!enabled) {
+  if (!enabled || response?.enabled === false) {
     return (
-      <div className="flex flex-1 flex-col items-start gap-2 p-4 text-body text-fg" tabIndex={-1}>
+      <div
+        ref={disabledRef}
+        className="flex flex-1 flex-col items-start gap-2 p-4 text-body text-fg"
+        tabIndex={-1}
+      >
         <h2 className="text-body font-semibold text-fg">全文索引未开启</h2>
         <p className="text-ui text-muted">
           开启后，Mino 会在后台为工作区里的 HTML 与 Markdown 建立索引，供这里按内容搜索。
@@ -180,11 +220,21 @@ export function SearchPane({
           autoComplete="off"
           className="min-w-0 flex-1 bg-transparent text-body text-fg outline-none placeholder:text-muted"
           value={query}
+          onCompositionStart={() => {
+            composingRef.current = true;
+          }}
+          onCompositionEnd={() => {
+            composingRef.current = false;
+          }}
           onChange={(event) => onQueryChange(event.target.value)}
           onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing) return;
             if (event.key === "Enter") {
               event.preventDefault();
               run(query);
+            } else if (event.key === "ArrowDown") {
+              event.preventDefault();
+              listRef.current?.querySelector<HTMLButtonElement>("[data-search-row]")?.focus();
             }
           }}
         />
@@ -192,7 +242,33 @@ export function SearchPane({
       <div className="flex h-header shrink-0 items-center px-2 text-caption text-muted">
         {status}
       </div>
-      <ul className="min-h-0 flex-1 overflow-y-auto pb-4" aria-label="搜索结果">
+      <ul
+        ref={listRef}
+        className="min-h-0 flex-1 overflow-y-auto pb-4"
+        aria-label="搜索结果"
+        onKeyDown={(event) => {
+          const target = event.target as HTMLElement;
+          if (target.tagName !== "BUTTON") return;
+          if (event.key === "ArrowDown") {
+            event.preventDefault();
+            moveRow(target, 1);
+          } else if (event.key === "ArrowUp") {
+            event.preventDefault();
+            moveRow(target, -1);
+          } else if (event.key === "Home") {
+            event.preventDefault();
+            listRef.current?.querySelector<HTMLButtonElement>("[data-search-row]")?.focus();
+          } else if (event.key === "End") {
+            event.preventDefault();
+            const rows = listRef.current?.querySelectorAll<HTMLButtonElement>("[data-search-row]");
+            rows?.[rows.length - 1]?.focus();
+          } else if (event.key === "Enter" && target.getAttribute("aria-expanded") != null) {
+            event.preventDefault();
+            const path = target.getAttribute("title");
+            if (path) onOpenPath(path);
+          }
+        }}
+      >
         {(response?.results ?? []).map((file) => (
           <FileRow
             key={file.path}

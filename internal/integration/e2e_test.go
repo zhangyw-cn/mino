@@ -181,10 +181,41 @@ func TestE2EFulltextSearch(t *testing.T) {
 		old := fulltextResults(t, ts.URL+"/api/fulltext?q="+url.QueryEscape("全文搜索"))
 		fresh := fulltextResults(t, ts.URL+"/api/fulltext?q="+url.QueryEscape("新的正文"))
 		if !slices.Contains(old, "page.html") && slices.Contains(fresh, "page.html") {
-			return
+			break
 		}
 		if time.Now().After(deadline) {
 			t.Fatalf("index did not follow the edit; old=%v fresh=%v", old, fresh)
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+
+	if err := os.WriteFile(filepath.Join(root, "doc.md"), []byte("# 文档\n\n改写后的句子甲甲甲。\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	deadline = time.Now().Add(5 * time.Second)
+	for {
+		fresh := fulltextResults(t, ts.URL+"/api/fulltext?q="+url.QueryEscape("甲甲甲"))
+		old := fulltextResults(t, ts.URL+"/api/fulltext?q="+url.QueryEscape("Markdown"))
+		if slices.Contains(fresh, "doc.md") && !slices.Contains(old, "doc.md") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("markdown edit did not reach the index; fresh=%v old=%v", fresh, old)
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+
+	if err := os.Remove(filepath.Join(root, "page.html")); err != nil {
+		t.Fatal(err)
+	}
+	deadline = time.Now().Add(5 * time.Second)
+	for {
+		got := fulltextResults(t, ts.URL+"/api/fulltext?q="+url.QueryEscape("新的正文"))
+		if !slices.Contains(got, "page.html") {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("removed page.html is still searchable: %v", got)
 		}
 		time.Sleep(25 * time.Millisecond)
 	}

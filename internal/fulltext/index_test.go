@@ -96,6 +96,34 @@ func TestIndexSnippetRangesUseUTF16(t *testing.T) {
 	}
 }
 
+func TestIndexSingleCJKAndLatinPrefix(t *testing.T) {
+	x := newTestIndex()
+	x.Upsert("db.md", "s", "", false, []string{"数据库连接池"})
+	x.Upsert("code.md", "s", "", false, []string{"preview width"})
+	if got := x.Query(Query("库")); len(got) != 1 || got[0].Path != "db.md" {
+		t.Fatalf("single CJK = %+v", got)
+	}
+	if got := x.Query(Query("previ")); len(got) != 1 || got[0].Path != "code.md" {
+		t.Fatalf("prefix = %+v", got)
+	}
+}
+
+func TestIndexReplaceThatNoLongerFitsIsDropped(t *testing.T) {
+	x := NewIndex(Limits{MaxFileBytes: 1 << 20, MaxTotalBytes: 6})
+	if !x.Upsert("a.md", "s", "", false, []string{"aaaa"}) {
+		t.Fatal("first insert rejected")
+	}
+	if x.Upsert("a.md", "s2", "", false, []string{strings.Repeat("b", 64)}) {
+		t.Fatal("oversized replacement should be rejected")
+	}
+	if got := x.Query(Query("aaaa")); len(got) != 0 {
+		t.Fatalf("stale text still searchable: %+v", got)
+	}
+	if skipped := x.Skipped(); len(skipped) != 1 || skipped[0] != "a.md" {
+		t.Fatalf("Skipped = %v", skipped)
+	}
+}
+
 func TestIndexSingleFileTruncated(t *testing.T) {
 	x := newTestIndex()
 	x.Upsert("big.html", "s", "", true, []string{"content"})

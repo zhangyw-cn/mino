@@ -1,8 +1,11 @@
 package fulltext
 
 import (
+	"context"
 	"sort"
+	"strings"
 	"sync"
+	"unicode"
 )
 
 const (
@@ -45,7 +48,7 @@ type doc struct {
 	renderer  string
 	truncated bool
 	lines     []string
-	terms     map[string]int32
+	terms     []string // distinct terms, kept so a removal can drop its postings
 	bytes     int
 }
 
@@ -111,6 +114,11 @@ func (x *Index) Upsert(rel, sha, renderer string, truncated bool, lines []string
 		base -= int64(old.bytes)
 	}
 	if base+int64(nbytes) > x.limits.MaxTotalBytes {
+		// A replacement that no longer fits is dropped. Keeping the previous
+		// text would keep stale content searchable after the cap was lowered.
+		if old != nil {
+			x.removeLocked(rel)
+		}
 		x.skipped[rel] = struct{}{}
 		return false
 	}
@@ -118,9 +126,13 @@ func (x *Index) Upsert(rel, sha, renderer string, truncated bool, lines []string
 	if old != nil {
 		x.removeLocked(rel)
 	}
+	uniq := make([]string, 0, len(terms))
+	for term := range terms {
+		uniq = append(uniq, term)
+	}
 	d := &doc{
 		rel: rel, sha: sha, renderer: renderer, truncated: truncated,
-		lines: lines, terms: terms, bytes: nbytes,
+		lines: lines, terms: uniq, bytes: nbytes,
 	}
 	id := int32(len(x.docs))
 	x.docs = append(x.docs, d)
@@ -151,7 +163,7 @@ func (x *Index) removeLocked(rel string) {
 	if d == nil {
 		return
 	}
-	for term := range d.terms {
+	for _, term := range d.terms {
 		list := x.inv[term]
 		kept := list[:0]
 		for _, p := range list {
@@ -191,6 +203,22 @@ func (x *Index) Stats() (int, bool) {
 	return len(x.byRel), len(x.skipped) > 0
 }
 
+// Truncated lists documents stored from a capped source, so a larger file
+// limit can rebuild them.
+func (x *Index) Truncated() []string {
+	x.mu.RLock()
+	defer x.mu.RUnlock()
+	out := make([]string, 0)
+	for rel, id := range x.byRel {
+		d := x.docs[id]
+		if d != nil && d.truncated {
+			out = append(out, rel)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
 func (x *Index) Skipped() []string {
 	x.mu.RLock()
 	defer x.mu.RUnlock()
@@ -202,9 +230,21 @@ func (x *Index) Skipped() []string {
 	return out
 }
 
+const (
+	maxScanDocs     = 80
+	maxPrefixExpand = 48
+	maxQueryRunes   = 200
+)
+
 // Query returns the matching files, best first. Every group must be satisfied
 // on the same line of the document.
 func (x *Index) Query(groups [][]string) []FileResult {
+	return x.query(context.Background(), groups)
+}
+
+// query is Query with cancellation between documents. A cancelled context
+// returns whatever has been scored so far.
+func (x *Index) query(ctx context.Context, groups [][]string) []FileResult {
 	if len(groups) == 0 {
 		return nil
 	}
@@ -212,34 +252,47 @@ func (x *Index) Query(groups [][]string) []FileResult {
 	defer x.mu.RUnlock()
 
 	queryTerms := make(map[string]struct{})
+	docScore := make(map[int32]int32)
 	var candidates map[int32]struct{}
 	for _, group := range groups {
+		list := x.postingsFor(group)
+		if len(list) == 0 {
+			return nil
+		}
 		for _, term := range group {
-			if _, dup := queryTerms[term]; dup {
-				continue
-			}
 			queryTerms[term] = struct{}{}
-			list := x.inv[term]
-			if len(list) == 0 {
-				return nil
-			}
-			set := make(map[int32]struct{}, len(list))
-			for _, p := range list {
-				set[p.doc] = struct{}{}
-			}
-			if candidates == nil {
-				candidates = set
-				continue
-			}
-			for id := range candidates {
-				if _, ok := set[id]; !ok {
-					delete(candidates, id)
-				}
-			}
-			if len(candidates) == 0 {
-				return nil
+		}
+		set := make(map[int32]struct{}, len(list))
+		for _, p := range list {
+			set[p.doc] = struct{}{}
+			docScore[p.doc] += p.count
+		}
+		if candidates == nil {
+			candidates = set
+			continue
+		}
+		for id := range candidates {
+			if _, ok := set[id]; !ok {
+				delete(candidates, id)
 			}
 		}
+		if len(candidates) == 0 {
+			return nil
+		}
+	}
+
+	ids := make([]int32, 0, len(candidates))
+	for id := range candidates {
+		ids = append(ids, id)
+	}
+	sort.Slice(ids, func(i, j int) bool {
+		if docScore[ids[i]] != docScore[ids[j]] {
+			return docScore[ids[i]] > docScore[ids[j]]
+		}
+		return ids[i] < ids[j]
+	})
+	if len(ids) > maxScanDocs {
+		ids = ids[:maxScanDocs]
 	}
 
 	type scored struct {
@@ -251,8 +304,11 @@ func (x *Index) Query(groups [][]string) []FileResult {
 		count   int
 	}
 
-	out := make([]scored, 0, len(candidates))
-	for id := range candidates {
+	out := make([]scored, 0, len(ids))
+	for _, id := range ids {
+		if ctx.Err() != nil {
+			break
+		}
 		d := x.docs[id]
 		if d == nil {
 			continue
@@ -307,6 +363,134 @@ func (x *Index) Query(groups [][]string) []FileResult {
 	return results
 }
 
+// postingsFor resolves one query group to the documents that could contain
+// it. A single CJK character matches every bigram that contains it. A single
+// Latin term of two or more characters also matches indexed terms it prefixes,
+// capped so a very short stem cannot pull in the whole vocabulary.
+func (x *Index) postingsFor(group []string) []posting {
+	if len(group) == 1 && singleCJK(group[0]) {
+		return x.postingsContaining(group[0])
+	}
+	if len(group) == 1 && latinStem(group[0]) {
+		return x.postingsPrefixed(group[0])
+	}
+	if len(group) == 0 {
+		return nil
+	}
+	// A phrase is the intersection of its terms; the caller intersects groups.
+	// Returning only the first term's postings would drop the rest of the
+	// phrase from the candidate filter, so fold them here.
+	var acc map[int32]int32
+	for _, term := range group {
+		list := x.inv[term]
+		if len(list) == 0 {
+			return nil
+		}
+		if acc == nil {
+			acc = make(map[int32]int32, len(list))
+			for _, p := range list {
+				acc[p.doc] = p.count
+			}
+			continue
+		}
+		next := make(map[int32]int32, len(acc))
+		for _, p := range list {
+			if c, ok := acc[p.doc]; ok {
+				next[p.doc] = c + p.count
+			}
+		}
+		if len(next) == 0 {
+			return nil
+		}
+		acc = next
+	}
+	out := make([]posting, 0, len(acc))
+	for id, count := range acc {
+		out = append(out, posting{doc: id, count: count})
+	}
+	return out
+}
+
+func (x *Index) postingsContaining(ch string) []posting {
+	acc := make(map[int32]int32)
+	runeCh := []rune(ch)
+	if len(runeCh) != 1 {
+		return x.inv[ch]
+	}
+	want := runeCh[0]
+	for term, list := range x.inv {
+		rs := []rune(term)
+		hit := false
+		for _, r := range rs {
+			if r == want {
+				hit = true
+				break
+			}
+		}
+		if !hit {
+			continue
+		}
+		for _, p := range list {
+			acc[p.doc] += p.count
+		}
+	}
+	out := make([]posting, 0, len(acc))
+	for id, count := range acc {
+		out = append(out, posting{doc: id, count: count})
+	}
+	return out
+}
+
+func (x *Index) postingsPrefixed(stem string) []posting {
+	var keys []string
+	for term := range x.inv {
+		if strings.HasPrefix(term, stem) {
+			keys = append(keys, term)
+		}
+	}
+	if len(keys) > maxPrefixExpand {
+		if _, ok := x.inv[stem]; ok {
+			return x.inv[stem]
+		}
+		sort.Slice(keys, func(i, j int) bool {
+			if len(keys[i]) != len(keys[j]) {
+				return len(keys[i]) < len(keys[j])
+			}
+			return keys[i] < keys[j]
+		})
+		keys = keys[:maxPrefixExpand]
+	}
+	acc := make(map[int32]int32)
+	for _, term := range keys {
+		for _, p := range x.inv[term] {
+			acc[p.doc] += p.count
+		}
+	}
+	out := make([]posting, 0, len(acc))
+	for id, count := range acc {
+		out = append(out, posting{doc: id, count: count})
+	}
+	return out
+}
+
+func singleCJK(term string) bool {
+	rs := []rune(term)
+	return len(rs) == 1 && isCJK(rs[0])
+}
+
+func latinStem(term string) bool {
+	rs := []rune(term)
+	if len(rs) < 2 {
+		return false
+	}
+	for _, r := range rs {
+		if isCJK(r) || (!unicode.IsLetter(r) && !unicode.IsDigit(r)) {
+			return false
+		}
+	}
+	return true
+}
+
 func pathMatches(rel string, terms map[string]struct{}) bool {
 	for _, tok := range Scan(rel) {
 		if _, ok := terms[tok.Term]; ok {
@@ -333,14 +517,28 @@ func matchLine(line string, groups [][]string) ([]span, bool) {
 		if len(group) == 0 {
 			continue
 		}
+		if len(group) == 1 && singleCJK(group[0]) {
+			found := matchRune(line, []rune(group[0])[0])
+			if len(found) == 0 {
+				return nil, false
+			}
+			spans = append(spans, found...)
+			continue
+		}
+		prefix := len(group) == 1 && latinStem(group[0])
 		found := false
 		for i := 0; i+len(group) <= len(toks); i++ {
 			ok := true
 			for k, want := range group {
-				if terms[i+k] != want {
-					ok = false
-					break
+				got := terms[i+k]
+				if got == want {
+					continue
 				}
+				if prefix && k == 0 && strings.HasPrefix(got, want) {
+					continue
+				}
+				ok = false
+				break
 			}
 			if ok {
 				found = true
@@ -352,6 +550,16 @@ func matchLine(line string, groups [][]string) ([]span, bool) {
 		}
 	}
 	return mergeSpans(spans), true
+}
+
+func matchRune(line string, ch rune) []span {
+	var spans []span
+	for i, r := range []rune(line) {
+		if r == ch {
+			spans = append(spans, span{Start: i, End: i + 1})
+		}
+	}
+	return spans
 }
 
 func mergeSpans(spans []span) []span {

@@ -94,6 +94,7 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
   const [fulltextEnabled, setFulltextEnabled] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchFocusToken, setSearchFocusToken] = useState(0);
+  const [searchRefresh, setSearchRefresh] = useState(0);
   const [settingsFocus, setSettingsFocus] = useState<{
     category: "preview" | "workspace" | "model";
     field: string;
@@ -319,6 +320,7 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
       if (kind === "removed") {
         setRecents((prev) => prev.filter((item) => item !== payload.path));
       }
+      setSearchRefresh((token) => token + 1);
       void loadTreeRef.current();
       const current = selectedPathRef.current;
       if (payload.path !== current) return;
@@ -393,9 +395,13 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
       if (!isSearchHotkey(event)) return;
       event.preventDefault();
       if (sidebarView === "search" && !sidebarCollapsed) {
-        const box = searchPaneRef.current?.contains(document.activeElement) ?? false;
-        setSidebarCollapsed(true);
-        if (box) searchButtonRef.current?.focus();
+        const input = searchPaneRef.current?.querySelector("input");
+        if (input && document.activeElement === input) {
+          setSidebarCollapsed(true);
+          searchButtonRef.current?.focus();
+          return;
+        }
+        revealSearch();
         return;
       }
       revealSearch();
@@ -585,28 +591,36 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
                 </div>
               ) : null}
             </div>
-            <div className="min-h-0 flex-1 overflow-y-auto">
+            <div
+              className={`min-h-0 flex-1 ${sidebarView === "search" ? "flex flex-col" : "overflow-y-auto"}`}
+            >
+              <div
+                ref={searchPaneRef}
+                className="flex h-full min-h-0 flex-col"
+                hidden={sidebarView !== "search"}
+                inert={sidebarView !== "search"}
+              >
+                <SearchPane
+                  enabled={fulltextEnabled}
+                  focusToken={searchFocusToken}
+                  refreshToken={searchRefresh}
+                  query={searchQuery}
+                  onQueryChange={setSearchQuery}
+                  onOpenPath={handleOpenPath}
+                  onEnabledChange={setFulltextEnabled}
+                  onEnable={() => {
+                    setSettingsFocus({
+                      category: "workspace",
+                      field: "fulltext-index",
+                      nonce: Date.now(),
+                    });
+                    showView("settings");
+                  }}
+                />
+              </div>
               {sidebarView === "settings" ? (
                 <SettingsCategoryList />
-              ) : sidebarView === "search" ? (
-                <div ref={searchPaneRef} className="flex h-full min-h-0 flex-col">
-                  <SearchPane
-                    enabled={fulltextEnabled}
-                    focusToken={searchFocusToken}
-                    query={searchQuery}
-                    onQueryChange={setSearchQuery}
-                    onOpenPath={handleOpenPath}
-                    onEnable={() => {
-                      setSettingsFocus({
-                        category: "workspace",
-                        field: "fulltext-index",
-                        nonce: Date.now(),
-                      });
-                      showView("settings");
-                    }}
-                  />
-                </div>
-              ) : (
+              ) : sidebarView === "explorer" ? (
                 <nav className="pb-4" aria-label="File tree">
                   <ExplorerTree
                     root={treeRoot}
@@ -617,7 +631,7 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
                     statusMessage={treeStatus}
                   />
                 </nav>
-              )}
+              ) : null}
             </div>
           </aside>
 

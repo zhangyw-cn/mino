@@ -1,4 +1,4 @@
-import { useEffect, useId, type Ref } from "react";
+import { useEffect, useId, useRef, type Ref } from "react";
 import { Icon } from "../../components/Icon";
 import { WIDTH_LABELS, type PreviewWidth } from "../../lib/preview-width";
 import { ModelSettings } from "./ModelSettings";
@@ -27,10 +27,13 @@ export function SettingsDetail({
   const session = useSettingsSession();
   const previewWidthLabelId = useId();
   const focusRequest = session.focusRequest;
+  const seenFocus = useRef(0);
   useEffect(() => {
     if (session.category !== "workspace" || !focusRequest) return;
-    const node = document.querySelector<HTMLElement>('[data-field="fulltext-index"]');
-    node?.focus();
+    if (focusRequest.nonce === seenFocus.current) return;
+    seenFocus.current = focusRequest.nonce;
+    const page = document.getElementById("settings-page");
+    page?.querySelector<HTMLElement>('[data-field="fulltext-index"]')?.focus();
   }, [session.category, focusRequest]);
   const title =
     session.category === "preview" ? "预览" : session.category === "workspace" ? "工作区" : "模型";

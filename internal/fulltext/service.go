@@ -1,6 +1,7 @@
 package fulltext
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -163,6 +164,7 @@ func (s *Service) Configure(next Settings) {
 	needStart := next.Enabled && s.index == nil
 	needStop := !next.Enabled && s.index != nil
 	limitsGrew := next.Enabled && s.index != nil && next.MaxTotalBytes > prev.MaxTotalBytes
+	fileGrew := next.Enabled && s.index != nil && next.MaxFileBytes > prev.MaxFileBytes
 	index := s.index
 	s.mu.Unlock()
 
@@ -171,11 +173,20 @@ func (s *Service) Configure(next Settings) {
 		s.stopLocked()
 	case needStart:
 		s.startLocked(next)
+	case !next.Enabled:
+		// Started disabled, or already stopped: a previous run may have left
+		// shards behind. Closing the feature deletes them.
+		_ = s.store.Clear()
 	default:
 		if index != nil {
 			index.SetLimits(Limits{MaxFileBytes: next.MaxFileBytes, MaxTotalBytes: next.MaxTotalBytes})
 			if limitsGrew {
 				for _, rel := range index.Skipped() {
+					s.enqueue(rel)
+				}
+			}
+			if fileGrew {
+				for _, rel := range index.Truncated() {
 					s.enqueue(rel)
 				}
 			}
@@ -265,7 +276,11 @@ func isIndexable(rel string) bool {
 // warm loads fresh shards, queues stale or missing ones, and drops shards whose
 // path left the catalog.
 func (s *Service) warm() {
-	shards, err := s.store.Load()
+	shards, err := s.store.load(func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.closed || s.stopped
+	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "mino: fulltext: load shards: %v\n", err)
 	}
@@ -405,6 +420,12 @@ func (s *Service) isFresh(sh Shard) bool {
 	if err != nil || sha != sh.SHA {
 		return false
 	}
+	// A truncated shard built under a smaller file cap is stale once the cap
+	// grows. A missing file_bytes (shards from before that field) is treated
+	// as stale so the tail gets indexed on the next start.
+	if sh.Truncated && sh.FileBytes < s.limits().MaxFileBytes {
+		return false
+	}
 	if catalog.IsMarkdown(sh.Rel) {
 		return s.pre.RendererID(sh.Rel) == sh.Renderer
 	}
@@ -510,6 +531,11 @@ func (s *Service) drop(rel string) {
 	// Disk I/O happens without s.mu: a slow shard delete must not stall Query.
 	if err := s.store.Remove(rel); err != nil {
 		fmt.Fprintf(os.Stderr, "mino: fulltext: remove shard %s: %v\n", rel, err)
+	}
+	// Removing a document frees budget. Paths skipped for the total cap get
+	// another chance; enqueue dedups against work already queued.
+	for _, skipped := range index.Skipped() {
+		s.enqueue(skipped)
 	}
 }
 
@@ -651,15 +677,32 @@ func (s *Service) rebuild(rel string) {
 			return
 		}
 		renderer := s.pre.RendererID(rel)
-		if entry, ok := index.Entry(rel); ok && entry.SHA == sha && entry.Renderer == renderer {
+		if entry, ok := index.Entry(rel); ok && entry.SHA == sha && entry.Renderer == renderer && !entry.Truncated {
 			return
 		}
 		html, err := s.pre.HTML(rel)
 		if err != nil {
-			if !errors.Is(err, prerender.ErrNotFound) {
-				fmt.Fprintf(os.Stderr, "mino: fulltext: render %s: %v\n", rel, err)
+			if errors.Is(err, prerender.ErrNotFound) {
+				s.drop(rel)
+				return
 			}
+			fmt.Fprintf(os.Stderr, "mino: fulltext: render %s: %v\n", rel, err)
 			return
+		}
+		// The source may have changed between the hash and the render. Hash
+		// again and, when it moved, render once more so the stored fingerprint
+		// describes the HTML we keep.
+		if again, err := s.hashSource(rel); err == nil && again != sha {
+			sha = again
+			html, err = s.pre.HTML(rel)
+			if err != nil {
+				if errors.Is(err, prerender.ErrNotFound) {
+					s.drop(rel)
+					return
+				}
+				fmt.Fprintf(os.Stderr, "mino: fulltext: render %s: %v\n", rel, err)
+				return
+			}
 		}
 		if !s.cat.Has(rel) {
 			s.drop(rel)
@@ -708,10 +751,14 @@ func (s *Service) store1(index *Index, rel, sha, renderer string, truncated bool
 		return
 	}
 	if !index.Upsert(rel, sha, renderer, truncated, lines) {
+		// The previous entry was dropped so it would not stay searchable past
+		// the cap. The shard must go with it, or the next start loads it back.
+		_ = s.store.Remove(rel)
 		return
 	}
 	if err := s.store.Store(Shard{
-		Rel: rel, SHA: sha, Renderer: renderer, Truncated: truncated, Lines: lines,
+		Rel: rel, SHA: sha, Renderer: renderer, Truncated: truncated,
+		FileBytes: s.limits().MaxFileBytes, Lines: lines,
 	}); err != nil {
 		fmt.Fprintf(os.Stderr, "mino: fulltext: store shard %s: %v\n", rel, err)
 	}
@@ -818,8 +865,21 @@ func lastIndexByte(b []byte, c byte) int {
 	return -1
 }
 
+// Enabled reports whether the index is on, without scanning it. /api/meta uses
+// this so a long query cannot stall the status read.
+func (s *Service) Enabled() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.settings.Enabled && s.index != nil
+}
+
 // Query answers from memory only. It never touches the disk.
 func (s *Service) Query(q string) Result {
+	return s.QueryContext(context.Background(), q)
+}
+
+// QueryContext is Query that stops between documents when ctx is cancelled.
+func (s *Service) QueryContext(ctx context.Context, q string) Result {
 	s.mu.Lock()
 	index := s.index
 	enabled := s.settings.Enabled && index != nil
@@ -838,12 +898,20 @@ func (s *Service) Query(q string) Result {
 		Indexed:  indexed,
 		Total:    total,
 		Capped:   capped,
-		Files:    index.Query(Query(q)),
+		Files:    index.query(ctx, Query(trimQuery(q))),
 	}
 	if res.Files == nil {
 		res.Files = []FileResult{}
 	}
 	return res
+}
+
+func trimQuery(q string) string {
+	rs := []rune(q)
+	if len(rs) <= maxQueryRunes {
+		return q
+	}
+	return string(rs[:maxQueryRunes])
 }
 
 func (s *Service) Close() {
