@@ -277,11 +277,14 @@ describe("SearchPane", () => {
     expect(row?.className).toContain("overflow-hidden");
     expect(name?.parentElement).toBe(row);
     expect(name?.className).toContain("truncate");
+    expect(name?.style.flexGrow).toBe("0");
     expect(name?.style.flexShrink).toBe("1");
     expect(name?.style.minWidth).toBe("4.5em");
     expect(directory?.parentElement).toBe(row);
+    expect(directory?.style.flexGrow).toBe("1");
     expect(directory?.style.maxWidth).toBe("42%");
-    expect(directory?.style.flexShrink).toBe("100");
+    expect(directory?.style.flexShrink).toBe("1");
+    expect(directory?.style.flexBasis).toBe("0px");
     expect(directory?.style.direction).toBe("rtl");
     expect(directory?.style.textOverflow).toBe("ellipsis");
     expect(directory?.style.marginLeft).toBe("auto");

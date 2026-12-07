@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-07
 **Status:** Approved
-**Scope:** 全文搜索结果的文件头收成一行。目录贴在匹配数左侧，宽度有上限，空间不够时从开头省略。树线、蓝色命中、徽章、片段行和折叠行为保持现状。
+**Scope:** 全文搜索结果的文件头收成一行。目录贴在匹配数左侧，宽度有上限，空间不够时从开头省略。树线、蓝色命中、徽章和片段行保持现状。收起后文件行里没有片段摘要。
 
 ## Problem
 
@@ -11,9 +11,9 @@
 ## Goals
 
 1. 文件头是一行，高 22px。树线仍绝对定位在这一行左侧。横排从左到右是文件图标、文件名、目录、匹配数。
-2. 文件名占满剩余空间，从末尾省略，宽度不低于 `4.5em`。
-3. 目录只在路径含有 `/` 时出现，贴在匹配数左侧，最多占这一行的 42%。空间不够时从开头省略，留下靠近文件的目录，例如 `…/specs`。
-4. 侧栏变窄时先压缩目录，再压缩文件名。文件名 `flex-shrink: 1`，目录 `flex-shrink: 100`，目录可以缩到 0。文件名停在 `4.5em`，到这个下限后从末尾省略。这一行 `overflow: hidden`，不换行；极端窄时多出来的部分在行内裁掉，侧栏不出现横向滚动条。
+2. 文件名按内容宽度显示（flex-grow: 0，flex-shrink: 1，flex-basis: auto，min-width: 4.5em），空间不够时才从末尾省略。
+3. 目录只在路径含有 `/` 时出现，贴在匹配数左侧。目录占用文件名放下之后的剩余空间（flex-grow: 1，flex-shrink: 1，flex-basis: 0），最多 42%，可以从开头省略到 0。例如 `…/specs`。
+4. 侧栏变窄时目录先让出空间，文件名保持内容宽度，直到空间不够才从末尾省略，下限 `4.5em`。这一行 `overflow: hidden`，不换行；极端窄时多出来的部分在行内裁掉，侧栏不出现横向滚动条。
 5. 「仅索引了一部分」留在同一行，位于目录和匹配数之间，不省略、不换行。
 
 ## Non-Goals
@@ -23,7 +23,7 @@
 - 收起时在文件行里显示第一条片段
 - 改 `splitSearchPath`、`GET /api/fulltext`、快捷键和打开文件
 - 改快速打开的高亮。`--mino-bg-match` 仍是强调色 35%
-- 改 `docs/search.md`。现有「以文件名为主、所在目录为辅」仍然成立
+- 改「以文件名为主、所在目录为辅」这句。`docs/search.md` 只把收起后的描述改成不显示片段和折叠线
 
 ## 文件行
 
@@ -33,8 +33,8 @@
 
 横排里的文字：
 
-1. 文件名：`flex: 1 1 auto`，`min-width: 4.5em`，`flex-shrink: 1`。宽度低于内容时从末尾省略。颜色和字号仍是 `text-body text-fg`。
-2. 目录：有父路径才渲染。`max-width: 42%`，`min-width: 0`，`flex-shrink: 100`。颜色和字号仍是 `text-caption text-muted`。外层 `overflow: hidden`、`white-space: nowrap`、`text-overflow: ellipsis`、`direction: rtl`、`text-align: left`。内层包一层，`direction: ltr`、`unicode-bidi: bidi-override`，让省略发生在左侧，斜杠顺序保持从左到右。悬停看到的完整路径仍来自按钮的 `title`。横排本身 `overflow: hidden`，不换行。
+1. 文件名：按内容宽度显示（`flex-grow: 0`，`flex-shrink: 1`，`flex-basis: auto`，`min-width: 4.5em`），空间不够时才从末尾省略。颜色和字号仍是 `text-body text-fg`。
+2. 目录：有父路径才渲染。目录占用文件名放下之后的剩余空间（`flex-grow: 1`，`flex-shrink: 1`，`flex-basis: 0`），`max-width: 42%`，`min-width: 0`，最多 42%，可以从开头省略到 0。颜色和字号仍是 `text-caption text-muted`。外层 `overflow: hidden`、`white-space: nowrap`、`text-overflow: ellipsis`、`direction: rtl`。内层包一层，`direction: ltr`、`unicode-bidi: bidi-override`，让省略发生在左侧，斜杠顺序保持从左到右。悬停看到的完整路径仍来自按钮的 `title`。横排本身 `overflow: hidden`，不换行。
 3. 部分索引：`truncated` 为真时，在目录和匹配数之间放「仅索引了一部分」。`flex: none`。有目录时不加「 · 」，靠 4px 间距分开。没有目录时，这句话紧挨在匹配数左边。
 4. 匹配数：仍是现有徽章，只写 `matches` 的数字，`flex: none`，样式仍是 `text-caption`、`border-split`、`bg-subtle`、`rounded-icon`、左右内边距 6px。
 
@@ -50,7 +50,7 @@
 
 - 可见文字仍包含 `sample.md` 和 `docs`。文件按钮的 `title` 仍是 `docs/sample.md`。徽章仍是 `3`。片段按钮的 `title` 仍是片段全文。
 - 默认展开时，片段行有 `.mino-tree-lines`。收起后，文件行内没有片段文字，该文件项下没有树线，只剩一个 `[data-search-row]`。
-- 目录节点的最大宽度是 `42%`，`flex-shrink` 是 `100`，外层是从开头省略的那组属性，不再使用会从末尾省略的 `truncate`。文件名 `flex-shrink` 是 `1`，并有 `4.5em` 的下限。
+- 目录节点的最大宽度是 `42%`，`flex-grow` 是 `1`，`flex-shrink` 是 `1`，`flex-basis` 是 `0`，外层是从开头省略的那组属性，不再使用会从末尾省略的 `truncate`。文件名 `flex-grow` 是 `0`，`flex-shrink` 是 `1`，`flex-basis` 是 `auto`，并有 `4.5em` 的下限。
 - 根文件 `README.md` 不出现目录文字。`truncated` 为真时，同一按钮里有「仅索引了一部分」，该节点是 `flex: none`（Tailwind 的 `shrink-0`），不带省略。
 - 有目录且 `truncated` 为真时，目录和「仅索引了一部分」是同一行里的相邻节点。警告的文字就是「仅索引了一部分」，没有前导「 · 」。警告不省略。没有片段时不画树线。
 - 保留：索引关闭时的说明和按钮、防抖、组字、回车、失败状态句、点击片段打开文件。

@@ -77,7 +77,7 @@ function FileRow({
           <Icon name={fileIconName(file.path)} size={16} />
           <span
             className="truncate"
-            style={{ flexGrow: 1, flexShrink: 1, flexBasis: "auto", minWidth: "4.5em" }}
+            style={{ flexGrow: 0, flexShrink: 1, flexBasis: "auto", minWidth: "4.5em" }}
           >
             {name}
           </span>
@@ -87,15 +87,14 @@ function FileRow({
               style={{
                 maxWidth: "42%",
                 minWidth: 0,
-                flexGrow: 0,
-                flexShrink: 100,
-                flexBasis: "auto",
+                flexGrow: 1,
+                flexShrink: 1,
+                flexBasis: 0,
                 marginLeft: "auto",
                 overflow: "hidden",
                 whiteSpace: "nowrap",
                 textOverflow: "ellipsis",
                 direction: "rtl",
-                textAlign: "left",
               }}
             >
               <span style={{ direction: "ltr", unicodeBidi: "bidi-override" }}>{directory}</span>
