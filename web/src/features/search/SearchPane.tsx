@@ -95,6 +95,7 @@ function FileRow({
                 whiteSpace: "nowrap",
                 textOverflow: "ellipsis",
                 direction: "rtl",
+                textAlign: "right",
               }}
             >
               <span style={{ direction: "ltr", unicodeBidi: "bidi-override" }}>{directory}</span>

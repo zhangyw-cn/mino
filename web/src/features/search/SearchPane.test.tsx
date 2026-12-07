@@ -279,6 +279,7 @@ describe("SearchPane", () => {
     expect(name?.className).toContain("truncate");
     expect(name?.style.flexGrow).toBe("0");
     expect(name?.style.flexShrink).toBe("1");
+    expect(name?.style.flexBasis).toBe("auto");
     expect(name?.style.minWidth).toBe("4.5em");
     expect(directory?.parentElement).toBe(row);
     expect(directory?.style.flexGrow).toBe("1");
@@ -286,7 +287,10 @@ describe("SearchPane", () => {
     expect(directory?.style.flexShrink).toBe("1");
     expect(directory?.style.flexBasis).toBe("0px");
     expect(directory?.style.direction).toBe("rtl");
+    expect(directory?.style.textAlign).toBe("right");
     expect(directory?.style.textOverflow).toBe("ellipsis");
+    expect(directory?.style.overflow).toBe("hidden");
+    expect(directory?.style.whiteSpace).toBe("nowrap");
     expect(directory?.style.marginLeft).toBe("auto");
     expect(directory?.className).not.toContain("truncate");
     expect(directory?.querySelector("span")?.style.direction).toBe("ltr");
@@ -346,6 +350,7 @@ describe("SearchPane", () => {
     expect(warning?.className).not.toContain("truncate");
     expect(warning?.style.marginLeft).toBe("auto");
     expect(warning?.nextElementSibling).toBe(badge);
+    expect((badge as HTMLElement).style.marginLeft).toBe("");
   });
 
   it("places truncation between the directory and the badge when a file has no snippets", async () => {
@@ -371,6 +376,7 @@ describe("SearchPane", () => {
     expect(warning?.nextElementSibling).toBe(badge);
     expect(directory?.style.marginLeft).toBe("auto");
     expect(warning?.style.marginLeft).toBe("");
+    expect((badge as HTMLElement).style.marginLeft).toBe("");
     expect(warning?.className).toContain("shrink-0");
     expect(warning?.className).not.toContain("truncate");
     expect(file.textContent).not.toContain(" · 仅索引了一部分");

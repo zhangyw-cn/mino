@@ -14,7 +14,7 @@
 
 - 文件头是一行，高 22px。树线仍绝对定位在这一行左侧。横排从左到右是文件图标、文件名、目录、匹配数。
 - 文件名按内容宽度显示（`flex-grow: 0`，`flex-shrink: 1`，`flex-basis: auto`，`min-width: 4.5em`），空间不够时才从末尾省略。颜色和字号仍是 `text-body text-fg`。
-- 目录：有父路径才渲染。目录占用文件名放下之后的剩余空间（`flex-grow: 1`，`flex-shrink: 1`，`flex-basis: 0`），`max-width: 42%`，`min-width: 0`，最多 42%，可以从开头省略到 0。颜色和字号仍是 `text-caption text-muted`。外层 `overflow: hidden`、`white-space: nowrap`、`text-overflow: ellipsis`、`direction: rtl`。内层 `direction: ltr`、`unicode-bidi: bidi-override`。
+- 目录：有父路径才渲染。目录占用文件名放下之后的剩余空间（`flex-grow: 1`，`flex-shrink: 1`，`flex-basis: 0`），`max-width: 42%`，`min-width: 0`，最多 42%，可以从开头省略到 0。颜色和字号仍是 `text-caption text-muted`。外层 `overflow: hidden`、`white-space: nowrap`、`text-overflow: ellipsis`、`direction: rtl`、`text-align: right`。内层 `direction: ltr`、`unicode-bidi: bidi-override`。
 - 横排本身 `overflow: hidden`，不换行。左缘 8px，图标 16px，项与项间距 4px（`gap-1`），右侧留 8px。
 - `truncated` 为真时，在目录和匹配数之间放「仅索引了一部分」。`flex: none`。有目录时不加「 · 」。
 - 目录、警告、徽章按这个顺序排在文件名右侧。三者里第一个实际渲染的那个使用 `margin-left: auto`。
@@ -71,6 +71,7 @@
     expect(name?.className).toContain("truncate");
     expect(name?.style.flexGrow).toBe("0");
     expect(name?.style.flexShrink).toBe("1");
+    expect(name?.style.flexBasis).toBe("auto");
     expect(name?.style.minWidth).toBe("4.5em");
     expect(directory?.parentElement).toBe(row);
     expect(directory?.style.flexGrow).toBe("1");
@@ -78,7 +79,10 @@
     expect(directory?.style.flexShrink).toBe("1");
     expect(directory?.style.flexBasis).toBe("0px");
     expect(directory?.style.direction).toBe("rtl");
+    expect(directory?.style.textAlign).toBe("right");
     expect(directory?.style.textOverflow).toBe("ellipsis");
+    expect(directory?.style.overflow).toBe("hidden");
+    expect(directory?.style.whiteSpace).toBe("nowrap");
     expect(directory?.style.marginLeft).toBe("auto");
     expect(directory?.className).not.toContain("truncate");
     expect(directory?.querySelector("span")?.style.direction).toBe("ltr");
@@ -123,6 +127,7 @@
     expect(warning?.className).not.toContain("truncate");
     expect(warning?.style.marginLeft).toBe("auto");
     expect(warning?.nextElementSibling).toBe(badge);
+    expect((badge as HTMLElement).style.marginLeft).toBe("");
   });
 ```
 
@@ -152,6 +157,7 @@
     expect(warning?.nextElementSibling).toBe(badge);
     expect(directory?.style.marginLeft).toBe("auto");
     expect(warning?.style.marginLeft).toBe("");
+    expect((badge as HTMLElement).style.marginLeft).toBe("");
     expect(warning?.className).toContain("shrink-0");
     expect(warning?.className).not.toContain("truncate");
     expect(file.textContent).not.toContain(" · 仅索引了一部分");
@@ -190,7 +196,7 @@
   });
 ```
 
-「draws tree lines on snippets and hides lines and snippets when collapsed」保持不动。
+已提交的测试从「moves the summary into the file row when collapsed」改名为「draws tree lines on snippets and hides lines and snippets when collapsed」。收起后它期望没有片段，也没有树线。
 
 - [ ] **Step 2: Run the test to verify it fails**
 
@@ -253,6 +259,7 @@ function FileRow({
                 whiteSpace: "nowrap",
                 textOverflow: "ellipsis",
                 direction: "rtl",
+                textAlign: "right",
               }}
             >
               <span style={{ direction: "ltr", unicodeBidi: "bidi-override" }}>{directory}</span>
