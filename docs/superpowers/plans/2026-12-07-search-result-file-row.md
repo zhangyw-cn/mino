@@ -14,9 +14,9 @@
 
 - 文件头是一行，高 22px。树线仍绝对定位在这一行左侧。横排从左到右是文件图标、文件名、目录、匹配数。
 - 文件名按内容宽度显示（`flex-grow: 0`，`flex-shrink: 1`，`flex-basis: auto`，`min-width: 4.5em`），空间不够时才从末尾省略。颜色和字号仍是 `text-body text-fg`。
-- 目录：有父路径才渲染。目录占用文件名放下之后的剩余空间（`flex-grow: 1`，`flex-shrink: 1`，`flex-basis: 0`），`max-width: 42%`，`min-width: 0`，最多 42%，可以从开头省略到 0。颜色和字号仍是 `text-caption text-muted`。外层 `overflow: hidden`、`white-space: nowrap`、`text-overflow: ellipsis`、`direction: rtl`、`text-align: right`。内层 `direction: ltr`、`unicode-bidi: bidi-override`。
+- 目录：有父路径才渲染。目录占用文件名放下之后的剩余空间（`flex-grow: 1`，`flex-shrink: 1`，`flex-basis: 0`），`max-width: 42%`，`min-width: 0`，最多 42%，可以从开头省略到 0。颜色和字号仍是 `text-caption text-muted`。外层 `overflow: hidden`、`white-space: nowrap`、`text-overflow: ellipsis`、`direction: rtl`、`text-align: right`。内层 `direction: ltr`、`unicode-bidi: isolate`。横排 `items-baseline`，文件名行高 `--mino-height-row`，图标和匹配数 `self-center`。警告 `flex-shrink: 1`、`min-width: 0`，窄行里从末尾省略，匹配数保持 `shrink-0`。
 - 横排本身 `overflow: hidden`，不换行。左缘 8px，图标 16px，项与项间距 4px（`gap-1`），右侧留 8px。
-- `truncated` 为真时，在目录和匹配数之间放「仅索引了一部分」。`flex: none`。有目录时不加「 · 」。
+- `truncated` 为真时，在目录和匹配数之间放「仅索引了一部分」。`flex-shrink: 1`，`min-width: 0`，窄行里从末尾省略。有目录时不加「 · 」。匹配数不收缩。
 - 目录、警告、徽章按这个顺序排在文件名右侧。三者里第一个实际渲染的那个使用 `margin-left: auto`。
 - 匹配数仍是现有徽章，只写 `matches` 的数字，`flex: none`，样式仍是 `text-caption`、`border-split`、`bg-subtle`、`rounded-icon`、左右内边距 6px。
 - 按钮的 `title` 仍是完整路径。点击仍是展开或收起。文件行上按 Enter 仍用 `title` 打开文件。
@@ -86,7 +86,7 @@
     expect(directory?.style.marginLeft).toBe("auto");
     expect(directory?.className).not.toContain("truncate");
     expect(directory?.querySelector("span")?.style.direction).toBe("ltr");
-    expect(directory?.querySelector("span")?.style.unicodeBidi).toBe("bidi-override");
+    expect(directory?.querySelector("span")?.style.unicodeBidi).toBe("isolate");
     expect(directory?.nextElementSibling).toBe(badge);
     expect(badge?.parentElement).toBe(row);
     expect((badge as HTMLElement).style.marginLeft).toBe("");
@@ -237,7 +237,7 @@ function FileRow({
           ancestorLastFlags={[]}
           showFolderStub={expanded && file.snippets.length > 0}
         />
-        <span className="flex h-row min-w-0 items-center gap-1 overflow-hidden pr-2" style={{ paddingLeft: 8 }}>
+        <span className="flex h-row min-w-0 items-baseline gap-1 overflow-hidden pr-2" style={{ paddingLeft: 8 }}>
           <Icon name={fileIconName(file.path)} size={16} />
           <span
             className="truncate"
@@ -262,12 +262,12 @@ function FileRow({
                 textAlign: "right",
               }}
             >
-              <span style={{ direction: "ltr", unicodeBidi: "bidi-override" }}>{directory}</span>
+              <span style={{ direction: "ltr", unicodeBidi: "isolate" }}>{directory}</span>
             </span>
           ) : null}
           {file.truncated ? (
             <span
-              className="shrink-0 text-caption text-muted"
+              className="min-w-0 truncate text-caption text-muted"
               style={{ marginLeft: directory ? undefined : "auto" }}
             >
               仅索引了一部分

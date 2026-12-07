@@ -57,6 +57,22 @@ function FileRow({
   onOpen: () => void;
 }) {
   const { name, directory } = splitSearchPath(file.path);
+  const directoryRef = useRef<HTMLSpanElement>(null);
+  const [collapseDirectoryGap, setCollapseDirectoryGap] = useState(false);
+  useEffect(() => {
+    const el = directoryRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const row = el.parentElement;
+    if (!row) return;
+    const measure = () => {
+      const collapsed = el.clientWidth === 0;
+      setCollapseDirectoryGap((prev) => (prev === collapsed ? prev : collapsed));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(row);
+    return () => observer.disconnect();
+  }, [directory]);
   return (
     <li>
       <button
@@ -73,16 +89,23 @@ function FileRow({
           ancestorLastFlags={[]}
           showFolderStub={expanded && file.snippets.length > 0}
         />
-        <span className="flex h-row min-w-0 items-center gap-1 overflow-hidden pr-2" style={{ paddingLeft: 8 }}>
-          <Icon name={fileIconName(file.path)} size={16} />
+        <span className="flex h-row min-w-0 items-baseline gap-1 overflow-hidden pr-2" style={{ paddingLeft: 8 }}>
+          <Icon name={fileIconName(file.path)} size={16} className="self-center" />
           <span
             className="truncate"
-            style={{ flexGrow: 0, flexShrink: 1, flexBasis: "auto", minWidth: "4.5em" }}
+            style={{
+              flexGrow: 0,
+              flexShrink: 1,
+              flexBasis: "auto",
+              minWidth: "4.5em",
+              lineHeight: "var(--mino-height-row)",
+            }}
           >
             {name}
           </span>
           {directory ? (
             <span
+              ref={directoryRef}
               className="text-caption text-muted"
               style={{
                 maxWidth: "42%",
@@ -91,6 +114,7 @@ function FileRow({
                 flexShrink: 1,
                 flexBasis: 0,
                 marginLeft: "auto",
+                marginRight: collapseDirectoryGap ? -4 : 0,
                 overflow: "hidden",
                 whiteSpace: "nowrap",
                 textOverflow: "ellipsis",
@@ -98,19 +122,24 @@ function FileRow({
                 textAlign: "right",
               }}
             >
-              <span style={{ direction: "ltr", unicodeBidi: "bidi-override" }}>{directory}</span>
+              <span style={{ direction: "ltr", unicodeBidi: "isolate" }}>{directory}</span>
             </span>
           ) : null}
           {file.truncated ? (
             <span
-              className="shrink-0 text-caption text-muted"
-              style={{ marginLeft: directory ? undefined : "auto" }}
+              className="min-w-0 truncate text-caption text-muted"
+              style={{
+                marginLeft: directory ? undefined : "auto",
+                flexGrow: 0,
+                flexShrink: 1,
+                flexBasis: "auto",
+              }}
             >
               仅索引了一部分
             </span>
           ) : null}
           <span
-            className="shrink-0 rounded-icon border border-split bg-subtle px-1.5 text-caption text-muted"
+            className="shrink-0 self-center rounded-icon border border-split bg-subtle px-1.5 text-caption text-muted"
             style={{ marginLeft: directory || file.truncated ? undefined : "auto" }}
           >
             {file.matches}
