@@ -89,6 +89,9 @@ describe("interactive variants CSS contract", () => {
       /\.mino-segment\.mino-selected,\s*\.mino-segment\.mino-selected:hover\s*\{[^}]*background-color:\s*var\(--mino-bg-selected\)/,
     );
     expect(indexCss).toMatch(
+      /\.mino-icon-button\.mino-selected,\s*\.mino-icon-button\.mino-selected:hover,\s*\.mino-icon-button\.mino-selected:active\s*\{[^}]*background-color:\s*var\(--mino-bg-selected\)/,
+    );
+    expect(indexCss).toMatch(
       /\.mino-segment:has\(:focus-visible\)\s*\{[^}]*box-shadow:\s*inset\s+0\s+0\s+0\s+1px\s+color-mix\(in srgb, var\(--mino-accent\) 35%, transparent\)/,
     );
     expect(indexCss).toContain("color: var(--mino-fg)");

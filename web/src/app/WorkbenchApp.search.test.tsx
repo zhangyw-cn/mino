@@ -72,6 +72,35 @@ describe("Workbench search view", () => {
     expect(buttons.map((b) => b.getAttribute("aria-label"))).toEqual(["Explorer", "搜索", "设置"]);
   });
 
+  it("highlights only the open activity button", async () => {
+    stub(true);
+    const user = userEvent.setup();
+    const view = render(<WorkbenchApp />);
+    await view.findByRole("button", { name: "a.md" });
+
+    const explorer = view.getByRole("button", { name: "Explorer" });
+    const search = view.getByRole("button", { name: "搜索" });
+    const settings = view.getByRole("button", { name: "设置" });
+    expect(explorer.className).toContain("mino-selected");
+    expect(search.className).not.toContain("mino-selected");
+    expect(settings.className).not.toContain("mino-selected");
+
+    await user.click(search);
+    expect(search.className).toContain("mino-selected");
+    expect(explorer.className).not.toContain("mino-selected");
+    expect(settings.className).not.toContain("mino-selected");
+
+    await user.click(settings);
+    expect(settings.className).toContain("mino-selected");
+    expect(explorer.className).not.toContain("mino-selected");
+    expect(search.className).not.toContain("mino-selected");
+
+    await user.click(settings);
+    expect(explorer.className).not.toContain("mino-selected");
+    expect(search.className).not.toContain("mino-selected");
+    expect(settings.className).not.toContain("mino-selected");
+  });
+
   it("opens search with Ctrl+Shift+F and closes on a second press", async () => {
     stub(true);
     const view = render(<WorkbenchApp />);

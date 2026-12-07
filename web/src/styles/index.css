@@ -142,6 +142,13 @@
     background-color: transparent;
   }
 
+  .mino-icon-button.mino-selected,
+  .mino-icon-button.mino-selected:hover,
+  .mino-icon-button.mino-selected:active {
+    background-color: var(--mino-bg-selected);
+    color: var(--mino-fg);
+  }
+
   .mino-list-row {
     cursor: pointer;
   }

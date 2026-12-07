@@ -42,7 +42,7 @@ function rememberRecent(recents: string[], path: string) {
 
 function activityButtonClass(selected: boolean) {
   return `mino-icon-button grid h-activity w-activity place-items-center border-l-2 ${
-    selected ? "border-accent text-strong" : "border-transparent text-muted"
+    selected ? "mino-selected border-accent text-strong" : "border-transparent text-muted"
   }`;
 }
 
