@@ -57,7 +57,6 @@ function FileRow({
   onOpen: () => void;
 }) {
   const { name, directory } = splitSearchPath(file.path);
-  const summary = file.snippets[0];
   return (
     <li>
       <button
@@ -74,26 +73,49 @@ function FileRow({
           ancestorLastFlags={[]}
           showFolderStub={expanded && file.snippets.length > 0}
         />
-        <span className="flex h-row items-center gap-1 pr-2" style={{ paddingLeft: 8 }}>
+        <span className="flex h-row min-w-0 items-center gap-1 overflow-hidden pr-2" style={{ paddingLeft: 8 }}>
           <Icon name={fileIconName(file.path)} size={16} />
-          <span className="min-w-0 truncate">{name}</span>
-          <span className="ml-auto shrink-0 rounded-icon border border-split bg-subtle px-1.5 text-caption text-muted">
+          <span
+            className="truncate"
+            style={{ flexGrow: 1, flexShrink: 1, flexBasis: "auto", minWidth: "4.5em" }}
+          >
+            {name}
+          </span>
+          {directory ? (
+            <span
+              className="text-caption text-muted"
+              style={{
+                maxWidth: "42%",
+                minWidth: 0,
+                flexGrow: 0,
+                flexShrink: 100,
+                flexBasis: "auto",
+                marginLeft: "auto",
+                overflow: "hidden",
+                whiteSpace: "nowrap",
+                textOverflow: "ellipsis",
+                direction: "rtl",
+                textAlign: "left",
+              }}
+            >
+              <span style={{ direction: "ltr", unicodeBidi: "bidi-override" }}>{directory}</span>
+            </span>
+          ) : null}
+          {file.truncated ? (
+            <span
+              className="shrink-0 text-caption text-muted"
+              style={{ marginLeft: directory ? undefined : "auto" }}
+            >
+              仅索引了一部分
+            </span>
+          ) : null}
+          <span
+            className="shrink-0 rounded-icon border border-split bg-subtle px-1.5 text-caption text-muted"
+            style={{ marginLeft: directory || file.truncated ? undefined : "auto" }}
+          >
             {file.matches}
           </span>
         </span>
-        {directory || file.truncated ? (
-          <span className="flex min-w-0 items-center pr-2 text-caption text-muted" style={{ paddingLeft: 28 }}>
-            {directory ? <span className="min-w-0 truncate">{directory}</span> : null}
-            {file.truncated ? (
-              <span className="shrink-0">{directory ? " · 仅索引了一部分" : "仅索引了一部分"}</span>
-            ) : null}
-          </span>
-        ) : null}
-        {!expanded && summary ? (
-          <span className="truncate pr-2 text-ui text-muted" style={{ paddingLeft: 28 }}>
-            <SnippetLine text={summary.text} ranges={summary.ranges} />
-          </span>
-        ) : null}
       </button>
       {expanded ? (
         <ul>

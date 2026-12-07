@@ -256,7 +256,7 @@ describe("SearchPane", () => {
     expect(calls.map(queryOf)).toEqual(["你", "你"]);
   });
 
-  it("shows the file name, directory, and match badge", async () => {
+  it("shows the file name, directory, and match badge on one row", async () => {
     vi.stubGlobal("fetch", () => Promise.resolve(json(hit)));
     const view = render(
       <SearchPane enabled onEnable={() => {}} onOpenPath={() => {}} focusToken={0} query="全文" onQueryChange={() => {}} />,
@@ -269,9 +269,31 @@ describe("SearchPane", () => {
     expect(view.getByRole("searchbox").parentElement?.className).toContain("border-line");
     expect(view.getByRole("searchbox").parentElement?.className).toContain("bg-canvas");
     expect(view.getByRole("searchbox").parentElement?.className).toContain("h-settings");
+
+    const row = file.querySelector(".h-row");
+    const name = [...file.querySelectorAll("span")].find((el) => el.textContent === "sample.md");
+    const directory = [...file.querySelectorAll("span")].find((el) => el.textContent === "docs");
+    const badge = file.querySelector("span.border-split");
+    expect(row?.className).toContain("overflow-hidden");
+    expect(name?.parentElement).toBe(row);
+    expect(name?.className).toContain("truncate");
+    expect(name?.style.flexShrink).toBe("1");
+    expect(name?.style.minWidth).toBe("4.5em");
+    expect(directory?.parentElement).toBe(row);
+    expect(directory?.style.maxWidth).toBe("42%");
+    expect(directory?.style.flexShrink).toBe("100");
+    expect(directory?.style.direction).toBe("rtl");
+    expect(directory?.style.textOverflow).toBe("ellipsis");
+    expect(directory?.style.marginLeft).toBe("auto");
+    expect(directory?.className).not.toContain("truncate");
+    expect(directory?.querySelector("span")?.style.direction).toBe("ltr");
+    expect(directory?.querySelector("span")?.style.unicodeBidi).toBe("bidi-override");
+    expect(directory?.nextElementSibling).toBe(badge);
+    expect(badge?.parentElement).toBe(row);
+    expect((badge as HTMLElement).style.marginLeft).toBe("");
   });
 
-  it("draws tree lines on snippets and moves the summary into the file row when collapsed", async () => {
+  it("draws tree lines on snippets and hides lines and snippets when collapsed", async () => {
     vi.stubGlobal("fetch", () => Promise.resolve(json(hit)));
     const view = render(
       <SearchPane enabled onEnable={() => {}} onOpenPath={() => {}} focusToken={0} query="全文" onQueryChange={() => {}} />,
@@ -283,12 +305,14 @@ describe("SearchPane", () => {
     expect(snippet.querySelector(".mino-tree-lines")).not.toBeNull();
 
     await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(file);
+    const item = file.closest("li");
     expect(view.queryByTitle("全文搜索支持索引")).toBeNull();
-    expect(file).toHaveTextContent("全文搜索支持索引");
-    expect(file.querySelector(".mino-tree-lines")).toBeNull();
+    expect(file).not.toHaveTextContent("全文搜索支持索引");
+    expect(item?.querySelector(".mino-tree-lines")).toBeNull();
+    expect(item?.querySelectorAll("[data-search-row]")).toHaveLength(1);
   });
 
-  it("omits the directory for a root file and shows truncation on its own line", async () => {
+  it("omits the directory for a root file and keeps truncation on the file row", async () => {
     vi.stubGlobal("fetch", () =>
       Promise.resolve(
         json({
@@ -309,12 +333,19 @@ describe("SearchPane", () => {
     );
     await vi.advanceTimersByTimeAsync(300);
     const file = await view.findByTitle("README.md");
+    const row = file.querySelector(".h-row");
+    const warning = [...file.querySelectorAll("span")].find((el) => el.textContent === "仅索引了一部分");
+    const badge = file.querySelector("span.border-split");
     expect(file).toHaveTextContent("README.md");
-    expect(file).toHaveTextContent("仅索引了一部分");
     expect(file).not.toHaveTextContent("docs");
+    expect(warning?.parentElement).toBe(row);
+    expect(warning?.className).toContain("shrink-0");
+    expect(warning?.className).not.toContain("truncate");
+    expect(warning?.style.marginLeft).toBe("auto");
+    expect(warning?.nextElementSibling).toBe(badge);
   });
 
-  it("appends truncation to the directory and draws no lines when a file has no snippets", async () => {
+  it("places truncation between the directory and the badge when a file has no snippets", async () => {
     vi.stubGlobal("fetch", () =>
       Promise.resolve(
         json({
@@ -331,11 +362,42 @@ describe("SearchPane", () => {
     await vi.advanceTimersByTimeAsync(300);
     const file = await view.findByTitle("docs/sample.md");
     const directory = [...file.querySelectorAll("span")].find((el) => el.textContent === "docs");
-    const warning = [...file.querySelectorAll("span")].find((el) => el.textContent === " · 仅索引了一部分");
-    expect(directory?.className).toContain("truncate");
+    const warning = [...file.querySelectorAll("span")].find((el) => el.textContent === "仅索引了一部分");
+    const badge = file.querySelector("span.border-split");
+    expect(directory?.nextElementSibling).toBe(warning);
+    expect(warning?.nextElementSibling).toBe(badge);
+    expect(directory?.style.marginLeft).toBe("auto");
+    expect(warning?.style.marginLeft).toBe("");
     expect(warning?.className).toContain("shrink-0");
     expect(warning?.className).not.toContain("truncate");
+    expect(file.textContent).not.toContain(" · 仅索引了一部分");
     expect(file.querySelector(".mino-tree-lines")).toBeNull();
     expect(view.container.querySelector("[data-search-row] .mino-tree-lines")).toBeNull();
+  });
+
+  it("pins the match badge to the right when a root file is fully indexed", async () => {
+    vi.stubGlobal("fetch", () =>
+      Promise.resolve(
+        json({
+          ...hit,
+          results: [
+            {
+              path: "README.md",
+              matches: 1,
+              truncated: false,
+              snippets: [{ text: "根上的命中", ranges: [[0, 1]] }],
+            },
+          ],
+        }),
+      ),
+    );
+    const view = render(
+      <SearchPane enabled onEnable={() => {}} onOpenPath={() => {}} focusToken={0} query="根" onQueryChange={() => {}} />,
+    );
+    await vi.advanceTimersByTimeAsync(300);
+    const file = await view.findByTitle("README.md");
+    const badge = file.querySelector("span.border-split") as HTMLElement;
+    expect(file).not.toHaveTextContent("仅索引了一部分");
+    expect(badge.style.marginLeft).toBe("auto");
   });
 });
