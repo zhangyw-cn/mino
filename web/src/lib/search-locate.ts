@@ -188,3 +188,83 @@ export function locateSearchLine(doc: Document, path: string, loc: LineLoc): Loc
   }
   return { line: unitRange(found.units, 0, found.units.length), hits };
 }
+
+export const SEARCH_SCROLL_MARGIN = 44;
+export const SEARCH_HIGHLIGHT_MS = 1600;
+
+const HIGHLIGHT_CSS = `::highlight(mino-search-line) {
+  background-color: color-mix(in srgb, var(--mino-accent, #4493f8) 15%, transparent);
+}
+::highlight(mino-search-hit) {
+  background-color: color-mix(in srgb, var(--mino-accent, #4493f8) 35%, transparent);
+}`;
+
+type HighlightWindow = Window & {
+  Highlight?: new (...ranges: Range[]) => unknown;
+  CSS?: { highlights?: { set(name: string, value: unknown): void; delete(name: string): void } };
+};
+
+function isScrollable(el: HTMLElement, win: Window): boolean {
+  const overflowY = win.getComputedStyle(el).overflowY;
+  if (overflowY !== "auto" && overflowY !== "scroll" && overflowY !== "overlay") return false;
+  return el.scrollHeight > el.clientHeight;
+}
+
+function scrollRangeIntoView(range: Range, win: Window): void {
+  const ancestors: HTMLElement[] = [];
+  let node: Node | null = range.startContainer;
+  while (node && node !== win.document) {
+    if (node instanceof win.HTMLElement && isScrollable(node, win)) ancestors.push(node);
+    node = node.parentNode;
+  }
+  for (const el of ancestors) {
+    const next = range.getBoundingClientRect();
+    el.scrollTop += next.top - el.getBoundingClientRect().top - SEARCH_SCROLL_MARGIN;
+  }
+  win.scrollBy(0, range.getBoundingClientRect().top - SEARCH_SCROLL_MARGIN);
+}
+
+function openDetails(range: Range, win: Window): void {
+  let node: Node | null = range.startContainer;
+  while (node) {
+    if (node instanceof win.HTMLDetailsElement) node.open = true;
+    node = node.parentNode;
+  }
+}
+
+function clearSearchHighlight(doc: Document, win: Window): void {
+  const api = (win as HighlightWindow).CSS?.highlights;
+  api?.delete("mino-search-line");
+  api?.delete("mino-search-hit");
+  doc.querySelector("style[data-mino-search-highlight]")?.remove();
+}
+
+function applySearchHighlight(doc: Document, win: Window, located: LocatedLine): void {
+  const host = win as HighlightWindow;
+  if (!host.Highlight || !host.CSS?.highlights) return;
+  host.CSS.highlights.set("mino-search-line", new host.Highlight(located.line));
+  host.CSS.highlights.set("mino-search-hit", new host.Highlight(...located.hits));
+  if (doc.querySelector("style[data-mino-search-highlight]")) return;
+  const style = doc.createElement("style");
+  style.setAttribute("data-mino-search-highlight", "");
+  style.textContent = HIGHLIGHT_CSS;
+  (doc.head ?? doc.documentElement).appendChild(style);
+}
+
+export function revealSearchLine(
+  doc: Document,
+  win: Window,
+  path: string,
+  loc: LineLoc,
+): (() => void) | null {
+  const located = locateSearchLine(doc, path, loc);
+  if (!located) return null;
+  openDetails(located.line, win);
+  scrollRangeIntoView(located.line, win);
+  applySearchHighlight(doc, win, located);
+  const timer = win.setTimeout(() => clearSearchHighlight(doc, win), SEARCH_HIGHLIGHT_MS);
+  return () => {
+    win.clearTimeout(timer);
+    clearSearchHighlight(doc, win);
+  };
+}

@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { locateSearchLine, visibleLines } from "./search-locate";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { locateSearchLine, revealSearchLine, visibleLines } from "./search-locate";
 
 function docOf(html: string): Document {
   return new DOMParser().parseFromString(html, "text/html");
@@ -105,5 +105,93 @@ describe("locateSearchLine", () => {
     const located = locateSearchLine(doc, "a.html", { line: 0, text: "hello", ranges: [] });
     expect(located!.line.toString()).toBe("hello");
     expect(located!.hits).toEqual([]);
+  });
+});
+
+function rect(top: number): DOMRect {
+  return {
+    top, left: 0, right: 0, bottom: top, width: 0, height: 0, x: 0, y: top,
+    toJSON() { return {}; },
+  } as DOMRect;
+}
+
+describe("revealSearchLine", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+    document.body.replaceChildren();
+    delete (window as Window & { Highlight?: unknown }).Highlight;
+    delete (window as Window & { CSS?: unknown }).CSS;
+  });
+
+  it("scrolls a nested scroller by the 44px margin without Highlight", () => {
+    const page = docOf("<p>hello world</p>");
+    const scroller = page.createElement("div");
+    const paragraph = page.body.querySelector("p")!;
+    scroller.appendChild(paragraph);
+    page.body.appendChild(scroller);
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    Object.defineProperty(scroller, "scrollHeight", { value: 800 });
+    Object.defineProperty(scroller, "clientHeight", { value: 100 });
+    vi.spyOn(window, "getComputedStyle").mockImplementation((el) => {
+      const overflowY = el === scroller ? "auto" : "visible";
+      return { overflowY } as CSSStyleDeclaration;
+    });
+    const original = Range.prototype.getBoundingClientRect;
+    Range.prototype.getBoundingClientRect = () => rect(200);
+    scroller.getBoundingClientRect = () => rect(0);
+    const cleanup = revealSearchLine(page, window, "a.html", {
+      line: 0, text: "hello world", ranges: [[0, 5]],
+    });
+    expect(cleanup).not.toBeNull();
+    expect(scroller.scrollTop).toBe(156);
+    if (original) Range.prototype.getBoundingClientRect = original;
+    else delete Range.prototype.getBoundingClientRect;
+  });
+
+  it("opens details, registers both highlights, and clears them after 1600ms", () => {
+    vi.useFakeTimers();
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    const page = docOf("<details><p>隐藏的正文</p></details>");
+    const highlights = new Map<string, unknown>();
+    const deleted: string[] = [];
+    (window as Window & { Highlight: new (...ranges: Range[]) => unknown }).Highlight = class {
+      ranges: Range[];
+      constructor(...ranges: Range[]) { this.ranges = ranges; }
+    };
+    (window as Window & { CSS: { highlights: { set: (n: string, v: unknown) => void; delete: (n: string) => void } } }).CSS = {
+      highlights: {
+        set(name: string, value: unknown) { highlights.set(name, value); },
+        delete(name: string) { deleted.push(name); highlights.delete(name); },
+      },
+    };
+    const details = page.querySelector("details")!;
+    expect(details.open).toBe(false);
+    const originalRect = Range.prototype.getBoundingClientRect;
+    Range.prototype.getBoundingClientRect = () => rect(80);
+    const cleanup = revealSearchLine(page, window, "a.html", {
+      line: 0, text: "隐藏的正文", ranges: [[0, 2]],
+    });
+    expect(details.open).toBe(true);
+    expect(highlights.has("mino-search-line")).toBe(true);
+    expect(highlights.has("mino-search-hit")).toBe(true);
+    const style = page.querySelector("style[data-mino-search-highlight]");
+    expect(style?.textContent).toContain("mino-search-line");
+    expect(style?.textContent).toContain("#4493f8) 15%");
+    expect(style?.textContent).toContain("#4493f8) 35%");
+    vi.advanceTimersByTime(1600);
+    expect(highlights.has("mino-search-line")).toBe(false);
+    expect(page.querySelector("style[data-mino-search-highlight]")).toBeNull();
+    cleanup?.();
+    expect(deleted).toContain("mino-search-line");
+    if (originalRect) Range.prototype.getBoundingClientRect = originalRect;
+    else delete Range.prototype.getBoundingClientRect;
+  });
+
+  it("does not scroll when the line text does not match", () => {
+    const page = docOf("<p>hello</p>");
+    const scrolled = vi.spyOn(window, "scrollBy");
+    expect(revealSearchLine(page, window, "a.html", { line: 0, text: "nope", ranges: [] })).toBeNull();
+    expect(scrolled).not.toHaveBeenCalled();
   });
 });
