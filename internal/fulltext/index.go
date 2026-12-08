@@ -27,11 +27,20 @@ type Entry struct {
 	Truncated bool
 }
 
+// LineLoc identifies one extracted visible line and the hit ranges on that
+// whole line. Ranges are UTF-16 code units into Text.
+type LineLoc struct {
+	Line   int      `json:"line"`
+	Text   string   `json:"text"`
+	Ranges [][2]int `json:"ranges"`
+}
+
 // Snippet is one highlighted line of context. Ranges are UTF-16 code-unit
 // offsets into Text, so the browser can slice it directly.
 type Snippet struct {
 	Text   string   `json:"text"`
 	Ranges [][2]int `json:"ranges"`
+	Loc    LineLoc  `json:"loc"`
 }
 
 // FileResult is one file's worth of matches.
@@ -315,14 +324,16 @@ func (x *Index) query(ctx context.Context, groups [][]string) []FileResult {
 		}
 		matched, occurrences := 0, 0
 		hits := make([]lineHit, 0, 8)
-		for _, line := range d.lines {
+		for lineIndex, line := range d.lines {
 			spans, ok := matchLine(line, groups)
 			if !ok {
 				continue
 			}
 			matched++
 			occurrences += len(spans)
-			hits = append(hits, lineHit{snippet: buildSnippet(line, spans), count: len(spans)})
+			snippet := buildSnippet(line, spans)
+			snippet.Loc = LineLoc{Line: lineIndex, Text: line, Ranges: utf16Spans(line, spans)}
+			hits = append(hits, lineHit{snippet: snippet, count: len(spans)})
 		}
 		if matched == 0 {
 			continue
@@ -647,4 +658,26 @@ func buildSnippet(line string, spans []span) Snippet {
 		ranges = append(ranges, [2]int{offsets[start-ws+prefix], offsets[end-ws+prefix]})
 	}
 	return Snippet{Text: string(out), Ranges: ranges}
+}
+
+// utf16Spans converts rune spans into UTF-16 code-unit spans on the whole line.
+// A rune above U+FFFF takes two units. The result is never nil.
+func utf16Spans(line string, spans []span) [][2]int {
+	runes := []rune(line)
+	offsets := make([]int, len(runes)+1)
+	for i, r := range runes {
+		step := 1
+		if r > 0xFFFF {
+			step = 2
+		}
+		offsets[i+1] = offsets[i] + step
+	}
+	out := make([][2]int, 0, len(spans))
+	for _, s := range spans {
+		if s.Start < 0 || s.End > len(runes) || s.End <= s.Start {
+			continue
+		}
+		out = append(out, [2]int{offsets[s.Start], offsets[s.End]})
+	}
+	return out
 }

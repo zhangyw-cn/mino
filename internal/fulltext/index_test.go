@@ -1,6 +1,8 @@
 package fulltext
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -268,5 +270,108 @@ func TestIndexPathBoost(t *testing.T) {
 	got := x.Query(Query("needle"))
 	if len(got) != 2 || got[0].Path != "needle.md" {
 		t.Fatalf("Query order = %+v", got)
+	}
+}
+
+func TestIndexSnippetLocKeepsExtractLine(t *testing.T) {
+	x := newTestIndex()
+	x.Upsert("a.md", "s", "", false, []string{"same", "same"})
+	got := x.Query(Query("same"))
+	if len(got) != 1 || len(got[0].Snippets) != 2 {
+		t.Fatalf("snippets = %+v", got)
+	}
+	if got[0].Snippets[0].Loc.Line != 0 || got[0].Snippets[1].Loc.Line != 1 {
+		t.Fatalf("lines = %d %d", got[0].Snippets[0].Loc.Line, got[0].Snippets[1].Loc.Line)
+	}
+	if got[0].Snippets[0].Loc.Text != "same" || got[0].Snippets[1].Loc.Text != "same" {
+		t.Fatalf("text = %#v", got[0].Snippets)
+	}
+}
+
+func TestIndexSnippetLocSurvivesHitSort(t *testing.T) {
+	x := newTestIndex()
+	x.Upsert("a.md", "s", "", false, []string{"needle", "needle needle"})
+	got := x.Query(Query("needle"))
+	if len(got) != 1 || len(got[0].Snippets) != 2 {
+		t.Fatalf("snippets = %+v", got)
+	}
+	if got[0].Snippets[0].Loc.Line != 1 {
+		t.Fatalf("first snippet line = %d, want 1", got[0].Snippets[0].Loc.Line)
+	}
+	if got[0].Snippets[1].Loc.Line != 0 {
+		t.Fatalf("second snippet line = %d, want 0", got[0].Snippets[1].Loc.Line)
+	}
+}
+
+func TestIndexSnippetLocKeepsFiveLineIndexes(t *testing.T) {
+	x := newTestIndex()
+	lines := make([]string, 10)
+	for i := range lines {
+		lines[i] = fmt.Sprintf("needle %d", i)
+	}
+	x.Upsert("a.md", "s", "", false, lines)
+	got := x.Query(Query("needle"))
+	if len(got[0].Snippets) != 5 || got[0].Matches != 10 {
+		t.Fatalf("snippets=%d matches=%d", len(got[0].Snippets), got[0].Matches)
+	}
+	for i, sn := range got[0].Snippets {
+		if sn.Loc.Line != i {
+			t.Fatalf("snippet %d line = %d", i, sn.Loc.Line)
+		}
+	}
+}
+
+func TestIndexSnippetLocRangesCoverWholeLine(t *testing.T) {
+	x := newTestIndex()
+	line := "needle" + strings.Repeat("-", 600) + "needle"
+	x.Upsert("a.md", "s", "", false, []string{line})
+	got := x.Query(Query("needle"))
+	sn := got[0].Snippets[0]
+	if len([]rune(sn.Text)) > 2*snippetContext+6+2 {
+		t.Fatalf("window grew: %q", sn.Text)
+	}
+	if len(sn.Ranges) != 1 {
+		t.Fatalf("window ranges = %v", sn.Ranges)
+	}
+	if sn.Loc.Text != line {
+		t.Fatalf("loc text = %q", sn.Loc.Text)
+	}
+	if len(sn.Loc.Ranges) != 2 || sn.Loc.Ranges[0] != [2]int{0, 6} || sn.Loc.Ranges[1] != [2]int{606, 612} {
+		t.Fatalf("loc ranges = %v", sn.Loc.Ranges)
+	}
+	if sn.Loc.Ranges == nil {
+		t.Fatal("nil ranges marshal as null")
+	}
+}
+
+func TestIndexSnippetLocUTF16AndPrefix(t *testing.T) {
+	x := newTestIndex()
+	x.Upsert("emoji.md", "s", "", false, []string{"😀全文搜索"})
+	x.Upsert("code.md", "s", "", false, []string{"preview width"})
+	x.Upsert("db.md", "s", "", false, []string{"数据库连接池"})
+	emoji := x.Query(Query("搜索"))
+	if emoji[0].Snippets[0].Loc.Ranges[0] != [2]int{4, 6} {
+		t.Fatalf("emoji ranges = %v", emoji[0].Snippets[0].Loc.Ranges)
+	}
+	code := x.Query(Query("previ"))
+	if code[0].Path != "code.md" || code[0].Snippets[0].Loc.Ranges[0] != [2]int{0, 7} {
+		t.Fatalf("prefix = %+v", code)
+	}
+	db := x.Query(Query("库"))
+	if db[0].Path != "db.md" || db[0].Snippets[0].Loc.Ranges[0] != [2]int{2, 3} {
+		t.Fatalf("single CJK = %+v", db[0].Snippets[0].Loc)
+	}
+}
+
+func TestIndexSnippetLocJSONKeepsZero(t *testing.T) {
+	x := newTestIndex()
+	x.Upsert("a.md", "s", "", false, []string{"same"})
+	got := x.Query(Query("same"))
+	raw, err := json.Marshal(got[0].Snippets[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(raw, []byte(`"line":0`)) {
+		t.Fatalf("json = %s", raw)
 	}
 }
