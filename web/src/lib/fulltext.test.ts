@@ -44,7 +44,7 @@ describe("toFulltextResponse", () => {
       path: "a.md",
       matches: 2,
       truncated: true,
-      snippets: [{ text: "x", ranges: [[0, 1]] }],
+      snippets: [{ text: "x", ranges: [[0, 1]], loc: null }],
     });
   });
 
@@ -53,6 +53,58 @@ describe("toFulltextResponse", () => {
       results: [{ path: "a.md", snippets: [{ text: "abcd", ranges: [[1, 3], [3, 3], "x", [2]] }] }],
     });
     expect(got.results[0].snippets[0].ranges).toEqual([[1, 3]]);
+  });
+
+  it("keeps a valid snippet location", () => {
+    const got = toFulltextResponse({
+      results: [{
+        path: "a.md",
+        snippets: [{ text: "窗", ranges: [[0, 1]], loc: { line: 0, text: "窗口外的命中", ranges: [[0, 1], [3, 4]] } }],
+      }],
+    });
+    expect(got.results[0].snippets[0].loc).toEqual({
+      line: 0,
+      text: "窗口外的命中",
+      ranges: [[0, 1], [3, 4]],
+    });
+  });
+
+  it("drops an invalid location and keeps the snippet", () => {
+    const got = toFulltextResponse({
+      results: [{
+        path: "a.md",
+        snippets: [
+          { text: "甲", ranges: [[0, 1]] },
+          { text: "乙", ranges: [], loc: { line: -1, text: "乙", ranges: [[0, 1]] } },
+          { text: "丙", ranges: [], loc: { line: 1.5, text: "丙", ranges: [[0, 1]] } },
+          { text: "丁", ranges: [], loc: { line: 0, text: "", ranges: [[0, 1]] } },
+          { text: "戊", ranges: [], loc: { line: 0, text: 1, ranges: [] } },
+        ],
+      }],
+    });
+    expect(got.results[0].snippets.map((item) => item.loc)).toEqual([null, null, null, null, null]);
+  });
+
+  it("drops out-of-bounds location ranges and keeps an empty list", () => {
+    const got = toFulltextResponse({
+      results: [{
+        path: "a.md",
+        snippets: [{
+          text: "窗",
+          ranges: [[0, 1]],
+          loc: { line: 2, text: "abcd", ranges: [[1, 3], [3, 3], [0, 9], "x"] },
+        }],
+      }],
+    });
+    expect(got.results[0].snippets[0].loc).toEqual({ line: 2, text: "abcd", ranges: [[1, 3]] });
+
+    const emptied = toFulltextResponse({
+      results: [{
+        path: "a.md",
+        snippets: [{ text: "窗", ranges: [], loc: { line: 2, text: "abcd", ranges: [[0, 9]] } }],
+      }],
+    });
+    expect(emptied.results[0].snippets[0].loc).toEqual({ line: 2, text: "abcd", ranges: [] });
   });
 });
 

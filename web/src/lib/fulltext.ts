@@ -1,4 +1,14 @@
-export type Snippet = { text: string; ranges: [number, number][] };
+export type LineLoc = {
+  line: number;
+  text: string;
+  ranges: [number, number][];
+};
+
+export type Snippet = {
+  text: string;
+  ranges: [number, number][];
+  loc: LineLoc | null;
+};
 
 export type SearchFileResult = {
   path: string;
@@ -44,11 +54,21 @@ function toRanges(value: unknown): [number, number][] {
   return out;
 }
 
+function toLineLoc(value: unknown): LineLoc | null {
+  if (!value || typeof value !== "object") return null;
+  const body = value as { line?: unknown; text?: unknown; ranges?: unknown };
+  if (typeof body.line !== "number" || !Number.isInteger(body.line) || body.line < 0) return null;
+  if (typeof body.text !== "string" || body.text === "") return null;
+  const text = body.text;
+  const ranges = toRanges(body.ranges).filter(([, end]) => end <= text.length);
+  return { line: body.line, text, ranges };
+}
+
 function toSnippet(value: unknown): Snippet | null {
   if (!value || typeof value !== "object") return null;
-  const body = value as { text?: unknown; ranges?: unknown };
+  const body = value as { text?: unknown; ranges?: unknown; loc?: unknown };
   if (typeof body.text !== "string") return null;
-  return { text: body.text, ranges: toRanges(body.ranges) };
+  return { text: body.text, ranges: toRanges(body.ranges), loc: toLineLoc(body.loc) };
 }
 
 function toFile(value: unknown): SearchFileResult | null {
