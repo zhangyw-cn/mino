@@ -1,7 +1,71 @@
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { previewErrorMessage, previewReadyMessage } from "../../lib/preview-session";
+import type { SearchLocateRequest } from "../../lib/search-locate";
 import { previewURL } from "./preview-url";
 import { PreviewPane, type PreviewOpenSignal } from "./PreviewPane";
+
+function frameDocument(html: string): Document {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  const proto = Object.getPrototypeOf(doc.createRange()) as Range;
+  if (typeof proto.getBoundingClientRect !== "function") {
+    proto.getBoundingClientRect = () =>
+      ({
+        x: 0,
+        y: 0,
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        width: 0,
+        height: 0,
+        toJSON() {
+          return {};
+        },
+      }) as DOMRect;
+  }
+  return doc;
+}
+
+function highlightsOf(win: Window) {
+  return (win as Window & { CSS: { highlights: { map: Map<string, unknown> } } }).CSS.highlights.map;
+}
+
+const deletedHighlights: string[] = [];
+
+function installPreview(node: HTMLIFrameElement, path: string, html: string) {
+  const doc = frameDocument(html);
+  const highlights = {
+    map: new Map<string, unknown>(),
+    set(name: string, value: unknown) { this.map.set(name, value); },
+    delete(name: string) {
+      deletedHighlights.push(name);
+      this.map.delete(name);
+    },
+  };
+  const win = {
+    document: doc,
+    HTMLElement: window.HTMLElement,
+    HTMLDetailsElement: window.HTMLDetailsElement,
+    getComputedStyle: window.getComputedStyle.bind(window),
+    scrollBy() {},
+    setTimeout: window.setTimeout.bind(window),
+    clearTimeout: window.clearTimeout.bind(window),
+    location: { origin: window.location.origin, pathname: `/apps/${path}` },
+    Highlight: class { constructor(...ranges: Range[]) { this.ranges = ranges; } ranges: Range[] },
+    CSS: { highlights },
+    postMessage: vi.fn(),
+  };
+  Object.defineProperty(node, "contentDocument", { configurable: true, get: () => doc });
+  Object.defineProperty(node, "contentWindow", { configurable: true, get: () => win });
+  return win;
+}
+
+const helloLoc: SearchLocateRequest = {
+  path: "hello.html",
+  nonce: 1,
+  loc: { line: 0, text: "hello", ranges: [[0, 5]] },
+};
 
 afterEach(() => cleanup());
 
@@ -98,5 +162,109 @@ describe("PreviewPane", () => {
     keydown?.(searchEvent);
     expect(onSearchHotkey).toHaveBeenCalledTimes(1);
     expect(onQuickOpenHotkey).toHaveBeenCalledTimes(1);
+  });
+
+  it("locates an html file after load and does not change src for a later snippet", () => {
+    const signal: PreviewOpenSignal = { path: "hello.html", force: false, nonce: 2 };
+    let win: ReturnType<typeof installPreview> | null = null;
+    const view = render(
+      <PreviewPane
+        openSignal={signal}
+        previewWidth="wide"
+        locate={helloLoc}
+        onIframeRef={(node) => {
+          if (node && !win) win = installPreview(node, "hello.html", "<p>hello</p>");
+        }}
+      />,
+    );
+    const iframe = view.container.querySelector("iframe");
+    expect(highlightsOf(win!).size).toBe(0);
+    const src = iframe?.getAttribute("src");
+    iframe?.dispatchEvent(new Event("load"));
+    expect(highlightsOf(win!).has("mino-search-line")).toBe(true);
+    deletedHighlights.length = 0;
+    view.rerender(
+      <PreviewPane
+        openSignal={signal}
+        previewWidth="wide"
+        locate={{ ...helloLoc, nonce: 2, loc: { line: 0, text: "hello", ranges: [[0, 2]] } }}
+        onIframeRef={(node) => {
+          if (node && !win) win = installPreview(node, "hello.html", "<p>hello</p>");
+        }}
+      />,
+    );
+    expect(iframe?.getAttribute("src")).toBe(src);
+    expect(deletedHighlights).toContain("mino-search-line");
+    expect(highlightsOf(win!).has("mino-search-line")).toBe(true);
+  });
+
+  it("waits for preview-ready before locating markdown", () => {
+    const signal: PreviewOpenSignal = { path: "docs/a.md", force: false, nonce: 1 };
+    let win: ReturnType<typeof installPreview> | null = null;
+    const locate: SearchLocateRequest = {
+      path: "docs/a.md",
+      nonce: 1,
+      loc: { line: 0, text: "正文", ranges: [] },
+    };
+    const view = render(
+      <PreviewPane
+        openSignal={signal}
+        previewWidth="wide"
+        locate={locate}
+        onIframeRef={(node) => {
+          if (node) {
+            win = installPreview(node, "docs/a.md", '<main id="content"><p>正文</p></main>');
+          }
+        }}
+      />,
+    );
+    view.container.querySelector("iframe")?.dispatchEvent(new Event("load"));
+    expect(highlightsOf(win!).size).toBe(0);
+    window.dispatchEvent(new MessageEvent("message", {
+      origin: window.location.origin,
+      data: previewReadyMessage("docs/a.md"),
+    }));
+    expect(highlightsOf(win!).has("mino-search-line")).toBe(true);
+  });
+
+  it("does not highlight when the preview text differs", () => {
+    const signal: PreviewOpenSignal = { path: "hello.html", force: false, nonce: 2 };
+    let win: ReturnType<typeof installPreview> | null = null;
+    const view = render(
+      <PreviewPane
+        openSignal={signal}
+        previewWidth="wide"
+        locate={{ ...helloLoc, loc: { line: 0, text: "nope", ranges: [] } }}
+        onIframeRef={(node) => {
+          if (node) win = installPreview(node, "hello.html", "<p>hello</p>");
+        }}
+      />,
+    );
+    view.container.querySelector("iframe")?.dispatchEvent(new Event("load"));
+    expect(highlightsOf(win!).size).toBe(0);
+  });
+
+  it("does not locate after preview-error", () => {
+    const signal: PreviewOpenSignal = { path: "docs/a.md", force: false, nonce: 1 };
+    let win: ReturnType<typeof installPreview> | null = null;
+    const view = render(
+      <PreviewPane
+        openSignal={signal}
+        previewWidth="wide"
+        locate={{
+          path: "docs/a.md",
+          nonce: 1,
+          loc: { line: 0, text: "正文", ranges: [] },
+        }}
+        onIframeRef={(node) => {
+          if (node) win = installPreview(node, "docs/a.md", '<main id="content"><p>正文</p></main>');
+        }}
+      />,
+    );
+    window.dispatchEvent(new MessageEvent("message", {
+      origin: window.location.origin,
+      data: previewErrorMessage("docs/a.md"),
+    }));
+    expect(highlightsOf(win!).size).toBe(0);
   });
 });

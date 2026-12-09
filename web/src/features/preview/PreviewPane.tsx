@@ -16,6 +16,7 @@ import {
   previewReloadMessage,
 } from "../../lib/preview-session";
 import { previewWidthMessage, type PreviewWidth } from "../../lib/preview-width";
+import { revealSearchLine, type SearchLocateRequest } from "../../lib/search-locate";
 import { isQuickOpenHotkey } from "../quick-open/QuickOpen";
 import { isSearchHotkey } from "../search/SearchPane";
 import {
@@ -42,11 +43,12 @@ export type PreviewPaneProps = {
   onQuickOpenHotkey?: () => void;
   /** Open the search view when Ctrl/Cmd+Shift+F is pressed inside the same-origin preview iframe. */
   onSearchHotkey?: () => void;
+  locate?: SearchLocateRequest | null;
 };
 
 export const PreviewPane = forwardRef<PreviewPaneHandle, PreviewPaneProps>(
   function PreviewPane(
-    { openSignal, previewWidth, onIframeRef, onQuickOpenHotkey, onSearchHotkey },
+    { openSignal, previewWidth, onIframeRef, onQuickOpenHotkey, onSearchHotkey, locate },
     ref,
   ) {
     const iframeRef = useRef<HTMLIFrameElement>(null);
@@ -76,11 +78,14 @@ export const PreviewPane = forwardRef<PreviewPaneHandle, PreviewPaneProps>(
       [onIframeRef],
     );
 
+    const applyLocateRef = useRef<(path: string) => void>(() => {});
+
     const revealPreviewIfCurrent = useCallback((path: string) => {
       if (path !== currentPathRef.current) return;
       displayedPathRef.current = path;
       setDisplayedPath(path);
       setNavigatePending(false);
+      applyLocateRef.current(path);
     }, []);
 
     const postToFrame = useCallback(
@@ -278,6 +283,45 @@ export const PreviewPane = forwardRef<PreviewPaneHandle, PreviewPaneProps>(
         previewKeyCleanupRef.current = null;
       };
     }, []);
+
+    const locateClearRef = useRef<(() => void) | null>(null);
+    const appliedLocateNonce = useRef(0);
+
+    useEffect(() => {
+      return () => {
+        locateClearRef.current?.();
+        locateClearRef.current = null;
+      };
+    }, []);
+
+    const applyLocate = useCallback((path: string) => {
+      if (!locate) {
+        locateClearRef.current?.();
+        locateClearRef.current = null;
+        return;
+      }
+      if (path !== locate.path) return;
+      if (appliedLocateNonce.current === locate.nonce) return;
+      appliedLocateNonce.current = locate.nonce;
+      locateClearRef.current?.();
+      locateClearRef.current = null;
+      let doc: Document | null = null;
+      let win: Window | null = null;
+      try {
+        doc = iframeRef.current?.contentDocument ?? null;
+        win = iframeRef.current?.contentWindow ?? null;
+      } catch {
+        return;
+      }
+      if (!doc || !win) return;
+      locateClearRef.current = revealSearchLine(doc, win, locate.path, locate.loc);
+    }, [locate]);
+
+    applyLocateRef.current = applyLocate;
+
+    useEffect(() => {
+      applyLocate(displayedPath);
+    }, [applyLocate, displayedPath]);
 
     const onIframeLoad = useCallback(() => {
       bindPreviewHotkeys();

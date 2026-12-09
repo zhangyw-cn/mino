@@ -34,7 +34,9 @@ import {
   createOpenPathRestore,
   writeOpenPath,
 } from "../lib/open-path";
+import type { LineLoc } from "../lib/fulltext";
 import type { PreviewWidth } from "../lib/preview-width";
+import type { SearchLocateRequest } from "../lib/search-locate";
 
 function rememberRecent(recents: string[], path: string) {
   return [path, ...recents.filter((item) => item !== path)].slice(0, 10);
@@ -307,6 +309,19 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
     },
     [bumpPreviewOpen, fileIndex, onOpenPath],
   );
+
+  const locateNonce = useRef(0);
+  const [searchLocate, setSearchLocate] = useState<SearchLocateRequest | null>(null);
+
+  const handleOpenSnippet = useCallback((path: string, loc: LineLoc) => {
+    if (!fileIndex.includes(path)) {
+      handleOpenPath(path);
+      return;
+    }
+    handleOpenPath(path);
+    locateNonce.current += 1;
+    setSearchLocate({ path, loc, nonce: locateNonce.current });
+  }, [fileIndex, handleOpenPath]);
 
   const handleOpenPathRef = useRef(handleOpenPath);
   handleOpenPathRef.current = handleOpenPath;
@@ -607,6 +622,7 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
                   query={searchQuery}
                   onQueryChange={setSearchQuery}
                   onOpenPath={handleOpenPath}
+                  onOpenSnippet={handleOpenSnippet}
                   onEnabledChange={setFulltextEnabled}
                   onEnable={() => {
                     setSettingsFocus({
@@ -658,6 +674,7 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
                   previewWidth={previewWidth}
                   onQuickOpenHotkey={openQuickOpen}
                   onSearchHotkey={revealSearch}
+                  locate={searchLocate}
                   onIframeRef={(node) => {
                     previewIframeRef.current = node;
                   }}
