@@ -235,6 +235,7 @@ export const PreviewPane = forwardRef<PreviewPaneHandle, PreviewPaneProps>(
           if (parsed.type === "preview-error") {
             if (parsed.path === currentPathRef.current) {
               setNavigatePending(false);
+              setReadyGeneration(openGeneration.current);
             }
           }
         }

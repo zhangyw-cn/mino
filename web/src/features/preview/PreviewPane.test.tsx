@@ -311,6 +311,66 @@ describe("PreviewPane", () => {
     expect(highlightsOf(win!).has("mino-search-line")).toBe(true);
   });
 
+  it("locates again after a same-file reload fails", () => {
+    let win: ReturnType<typeof installPreview> | null = null;
+    const onIframeRef = (node: HTMLIFrameElement | null) => {
+      if (node && !win) {
+        win = installPreview(node, "docs/a.md", '<main id="content"><p>正文</p></main>');
+      }
+    };
+    const view = render(
+      <PreviewPane
+        openSignal={{ path: "docs/a.md", force: false, nonce: 1 }}
+        previewWidth="wide"
+        locate={{
+          path: "docs/a.md",
+          nonce: 1,
+          loc: { line: 0, text: "正文", ranges: [] },
+        }}
+        onIframeRef={onIframeRef}
+      />,
+    );
+    act(() => {
+      window.dispatchEvent(new MessageEvent("message", {
+        origin: window.location.origin,
+        data: previewReadyMessage("docs/a.md"),
+      }));
+    });
+    view.rerender(
+      <PreviewPane
+        openSignal={{ path: "docs/a.md", force: true, nonce: 2 }}
+        previewWidth="wide"
+        locate={{
+          path: "docs/a.md",
+          nonce: 1,
+          loc: { line: 0, text: "正文", ranges: [] },
+        }}
+        onIframeRef={onIframeRef}
+      />,
+    );
+    act(() => {
+      window.dispatchEvent(new MessageEvent("message", {
+        origin: window.location.origin,
+        data: previewErrorMessage("docs/a.md"),
+      }));
+    });
+    deletedHighlights.length = 0;
+    view.rerender(
+      <PreviewPane
+        openSignal={{ path: "docs/a.md", force: false, nonce: 3 }}
+        previewWidth="wide"
+        locate={{
+          path: "docs/a.md",
+          nonce: 2,
+          loc: { line: 0, text: "正文", ranges: [[0, 2]] },
+        }}
+        onIframeRef={onIframeRef}
+      />,
+    );
+    expect(deletedHighlights).toContain("mino-search-line");
+    expect(highlightsOf(win!).has("mino-search-line")).toBe(true);
+  });
+
   it("does not locate after preview-error", () => {
     const signal: PreviewOpenSignal = { path: "docs/a.md", force: false, nonce: 1 };
     let win: ReturnType<typeof installPreview> | null = null;
