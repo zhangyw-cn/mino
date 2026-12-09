@@ -1,4 +1,4 @@
-import { cleanup, render } from "@testing-library/react";
+import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { previewErrorMessage, previewReadyMessage } from "../../lib/preview-session";
 import type { SearchLocateRequest } from "../../lib/search-locate";
@@ -180,7 +180,9 @@ describe("PreviewPane", () => {
     const iframe = view.container.querySelector("iframe");
     expect(highlightsOf(win!).size).toBe(0);
     const src = iframe?.getAttribute("src");
-    iframe?.dispatchEvent(new Event("load"));
+    act(() => {
+      iframe?.dispatchEvent(new Event("load"));
+    });
     expect(highlightsOf(win!).has("mino-search-line")).toBe(true);
     deletedHighlights.length = 0;
     view.rerender(
@@ -218,12 +220,16 @@ describe("PreviewPane", () => {
         }}
       />,
     );
-    view.container.querySelector("iframe")?.dispatchEvent(new Event("load"));
+    act(() => {
+      view.container.querySelector("iframe")?.dispatchEvent(new Event("load"));
+    });
     expect(highlightsOf(win!).size).toBe(0);
-    window.dispatchEvent(new MessageEvent("message", {
-      origin: window.location.origin,
-      data: previewReadyMessage("docs/a.md"),
-    }));
+    act(() => {
+      window.dispatchEvent(new MessageEvent("message", {
+        origin: window.location.origin,
+        data: previewReadyMessage("docs/a.md"),
+      }));
+    });
     expect(highlightsOf(win!).has("mino-search-line")).toBe(true);
   });
 
@@ -240,7 +246,9 @@ describe("PreviewPane", () => {
         }}
       />,
     );
-    view.container.querySelector("iframe")?.dispatchEvent(new Event("load"));
+    act(() => {
+      view.container.querySelector("iframe")?.dispatchEvent(new Event("load"));
+    });
     expect(highlightsOf(win!).size).toBe(0);
   });
 

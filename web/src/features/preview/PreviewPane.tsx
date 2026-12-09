@@ -78,14 +78,11 @@ export const PreviewPane = forwardRef<PreviewPaneHandle, PreviewPaneProps>(
       [onIframeRef],
     );
 
-    const applyLocateRef = useRef<(path: string) => void>(() => {});
-
     const revealPreviewIfCurrent = useCallback((path: string) => {
       if (path !== currentPathRef.current) return;
       displayedPathRef.current = path;
       setDisplayedPath(path);
       setNavigatePending(false);
-      applyLocateRef.current(path);
     }, []);
 
     const postToFrame = useCallback(
@@ -294,13 +291,13 @@ export const PreviewPane = forwardRef<PreviewPaneHandle, PreviewPaneProps>(
       };
     }, []);
 
-    const applyLocate = useCallback((path: string) => {
+    useEffect(() => {
       if (!locate) {
         locateClearRef.current?.();
         locateClearRef.current = null;
         return;
       }
-      if (path !== locate.path) return;
+      if (displayedPath !== locate.path) return;
       if (appliedLocateNonce.current === locate.nonce) return;
       appliedLocateNonce.current = locate.nonce;
       locateClearRef.current?.();
@@ -315,13 +312,7 @@ export const PreviewPane = forwardRef<PreviewPaneHandle, PreviewPaneProps>(
       }
       if (!doc || !win) return;
       locateClearRef.current = revealSearchLine(doc, win, locate.path, locate.loc);
-    }, [locate]);
-
-    applyLocateRef.current = applyLocate;
-
-    useEffect(() => {
-      applyLocate(displayedPath);
-    }, [applyLocate, displayedPath]);
+    }, [locate, displayedPath]);
 
     const onIframeLoad = useCallback(() => {
       bindPreviewHotkeys();
