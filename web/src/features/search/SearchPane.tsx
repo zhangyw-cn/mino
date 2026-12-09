@@ -7,6 +7,7 @@ import {
   splitRanges,
   splitSearchPath,
   type FulltextResponse,
+  type LineLoc,
   type SearchFileResult,
 } from "../../lib/fulltext";
 
@@ -21,6 +22,7 @@ export type SearchPaneProps = {
   enabled: boolean;
   onEnable: () => void;
   onOpenPath: (path: string) => void;
+  onOpenSnippet: (path: string, loc: LineLoc) => void;
   focusToken: number;
   query: string;
   onQueryChange: (next: string) => void;
@@ -50,11 +52,13 @@ function FileRow({
   expanded,
   onToggle,
   onOpen,
+  onOpenSnippet,
 }: {
   file: SearchFileResult;
   expanded: boolean;
   onToggle: () => void;
   onOpen: () => void;
+  onOpenSnippet: (loc: LineLoc) => void;
 }) {
   const { name, directory } = splitSearchPath(file.path);
   const directoryRef = useRef<HTMLSpanElement>(null);
@@ -156,7 +160,10 @@ function FileRow({
                 title={snippet.text}
                 className="mino-list-row relative flex h-row w-full items-center truncate pr-2 text-left text-ui text-muted"
                 style={{ paddingLeft: 24 }}
-                onClick={onOpen}
+                onClick={() => {
+                  if (snippet.loc) onOpenSnippet(snippet.loc);
+                  else onOpen();
+                }}
               >
                 <TreeLines
                   depth={1}
@@ -180,6 +187,7 @@ export function SearchPane({
   enabled,
   onEnable,
   onOpenPath,
+  onOpenSnippet,
   focusToken,
   query,
   onQueryChange,
@@ -391,6 +399,7 @@ export function SearchPane({
             expanded={!collapsed.has(file.path)}
             onToggle={() => toggle(file.path)}
             onOpen={() => onOpenPath(file.path)}
+            onOpenSnippet={(loc) => onOpenSnippet(file.path, loc)}
           />
         ))}
       </ul>

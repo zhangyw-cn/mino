@@ -34,7 +34,7 @@ function SearchHarness({ initialQuery }: { initialQuery: string }) {
     <SearchPane
       enabled
       onEnable={() => {}}
-      onOpenPath={() => {}}
+      onOpenPath={() => {}} onOpenSnippet={() => {}}
       focusToken={0}
       query={query}
       onQueryChange={setQuery}
@@ -70,7 +70,7 @@ describe("SearchPane", () => {
   it("shows the enable call to action when the index is off", async () => {
     const onEnable = vi.fn();
     const view = render(
-      <SearchPane enabled={false} onEnable={onEnable} onOpenPath={() => {}} focusToken={0} query="" onQueryChange={() => {}} />,
+      <SearchPane enabled={false} onEnable={onEnable} onOpenPath={() => {}} onOpenSnippet={() => {}} focusToken={0} query="" onQueryChange={() => {}} />,
     );
     expect(view.getByText("全文索引未开启")).toBeTruthy();
     expect(view.queryByRole("searchbox")).toBeNull();
@@ -88,7 +88,7 @@ describe("SearchPane", () => {
     });
 
     const view = render(
-      <SearchPane enabled onEnable={() => {}} onOpenPath={() => {}} focusToken={0} query="全文" onQueryChange={() => {}} />,
+      <SearchPane enabled onEnable={() => {}} onOpenPath={() => {}} onOpenSnippet={() => {}} focusToken={0} query="全文" onQueryChange={() => {}} />,
     );
     await vi.advanceTimersByTimeAsync(300);
     await waitFor(() => expect(calls.length).toBe(1));
@@ -101,7 +101,7 @@ describe("SearchPane", () => {
     vi.stubGlobal("fetch", () => Promise.resolve(json(hit)));
     const onOpenPath = vi.fn();
     const view = render(
-      <SearchPane enabled onEnable={() => {}} onOpenPath={onOpenPath} focusToken={0} query="全文" onQueryChange={() => {}} />,
+      <SearchPane enabled onEnable={() => {}} onOpenPath={onOpenPath} onOpenSnippet={() => {}} focusToken={0} query="全文" onQueryChange={() => {}} />,
     );
     await vi.advanceTimersByTimeAsync(300);
     const snippet = await view.findByTitle("全文搜索支持索引");
@@ -112,7 +112,7 @@ describe("SearchPane", () => {
   it("reports a failed request", async () => {
     vi.stubGlobal("fetch", () => Promise.resolve(json({ error: "boom" }, 500)));
     const view = render(
-      <SearchPane enabled onEnable={() => {}} onOpenPath={() => {}} focusToken={0} query="x" onQueryChange={() => {}} />,
+      <SearchPane enabled onEnable={() => {}} onOpenPath={() => {}} onOpenSnippet={() => {}} focusToken={0} query="x" onQueryChange={() => {}} />,
     );
     await vi.advanceTimersByTimeAsync(300);
     expect(await view.findByText("搜索失败，请重试")).toBeTruthy();
@@ -259,7 +259,7 @@ describe("SearchPane", () => {
   it("shows the file name, directory, and match badge on one row", async () => {
     vi.stubGlobal("fetch", () => Promise.resolve(json(hit)));
     const view = render(
-      <SearchPane enabled onEnable={() => {}} onOpenPath={() => {}} focusToken={0} query="全文" onQueryChange={() => {}} />,
+      <SearchPane enabled onEnable={() => {}} onOpenPath={() => {}} onOpenSnippet={() => {}} focusToken={0} query="全文" onQueryChange={() => {}} />,
     );
     await vi.advanceTimersByTimeAsync(300);
     const file = await view.findByTitle("docs/sample.md");
@@ -307,7 +307,7 @@ describe("SearchPane", () => {
   it("draws tree lines on snippets and hides lines and snippets when collapsed", async () => {
     vi.stubGlobal("fetch", () => Promise.resolve(json(hit)));
     const view = render(
-      <SearchPane enabled onEnable={() => {}} onOpenPath={() => {}} focusToken={0} query="全文" onQueryChange={() => {}} />,
+      <SearchPane enabled onEnable={() => {}} onOpenPath={() => {}} onOpenSnippet={() => {}} focusToken={0} query="全文" onQueryChange={() => {}} />,
     );
     await vi.advanceTimersByTimeAsync(300);
     const file = await view.findByTitle("docs/sample.md");
@@ -340,7 +340,7 @@ describe("SearchPane", () => {
       ),
     );
     const view = render(
-      <SearchPane enabled onEnable={() => {}} onOpenPath={() => {}} focusToken={0} query="根" onQueryChange={() => {}} />,
+      <SearchPane enabled onEnable={() => {}} onOpenPath={() => {}} onOpenSnippet={() => {}} focusToken={0} query="根" onQueryChange={() => {}} />,
     );
     await vi.advanceTimersByTimeAsync(300);
     const file = await view.findByTitle("README.md");
@@ -370,7 +370,7 @@ describe("SearchPane", () => {
       ),
     );
     const view = render(
-      <SearchPane enabled onEnable={() => {}} onOpenPath={() => {}} focusToken={0} query="全文" onQueryChange={() => {}} />,
+      <SearchPane enabled onEnable={() => {}} onOpenPath={() => {}} onOpenSnippet={() => {}} focusToken={0} query="全文" onQueryChange={() => {}} />,
     );
     await vi.advanceTimersByTimeAsync(300);
     const file = await view.findByTitle("docs/sample.md");
@@ -407,12 +407,84 @@ describe("SearchPane", () => {
       ),
     );
     const view = render(
-      <SearchPane enabled onEnable={() => {}} onOpenPath={() => {}} focusToken={0} query="根" onQueryChange={() => {}} />,
+      <SearchPane enabled onEnable={() => {}} onOpenPath={() => {}} onOpenSnippet={() => {}} focusToken={0} query="根" onQueryChange={() => {}} />,
     );
     await vi.advanceTimersByTimeAsync(300);
     const file = await view.findByTitle("README.md");
     const badge = file.querySelector("span.border-split") as HTMLElement;
     expect(file).not.toHaveTextContent("仅索引了一部分");
     expect(badge.style.marginLeft).toBe("auto");
+  });
+
+  it("opens a snippet at its location", async () => {
+    const onOpenSnippet = vi.fn();
+    const onOpenPath = vi.fn();
+    const loc = { line: 4, text: "全文搜索支持索引", ranges: [[0, 2]] as [number, number][] };
+    vi.stubGlobal("fetch", async () => json({
+      ...hit,
+      results: [{
+        path: "docs/sample.md",
+        matches: 1,
+        truncated: false,
+        snippets: [{ text: "全文搜索支持索引", ranges: [[0, 2]], loc }],
+      }],
+    }));
+    const view = render(
+      <SearchPane enabled onEnable={() => {}} onOpenPath={onOpenPath} onOpenSnippet={onOpenSnippet} focusToken={0} query="全文" onQueryChange={() => {}} />,
+    );
+    const snippet = await view.findByTitle("全文搜索支持索引");
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(snippet);
+    expect(onOpenSnippet).toHaveBeenCalledWith("docs/sample.md", loc);
+    expect(onOpenPath).not.toHaveBeenCalled();
+  });
+
+  it("activates a snippet with Enter", async () => {
+    const onOpenSnippet = vi.fn();
+    const loc = { line: 4, text: "全文搜索支持索引", ranges: [[0, 2]] as [number, number][] };
+    vi.stubGlobal("fetch", async () => json({
+      ...hit,
+      results: [{
+        path: "docs/sample.md",
+        matches: 1,
+        truncated: false,
+        snippets: [{ text: "全文搜索支持索引", ranges: [[0, 2]], loc }],
+      }],
+    }));
+    const view = render(
+      <SearchPane enabled onEnable={() => {}} onOpenPath={() => {}} onOpenSnippet={onOpenSnippet} focusToken={0} query="全文" onQueryChange={() => {}} />,
+    );
+    const snippet = await view.findByTitle("全文搜索支持索引");
+    snippet.focus();
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).keyboard("{Enter}");
+    expect(onOpenSnippet).toHaveBeenCalledWith("docs/sample.md", loc);
+  });
+
+  it("opens a snippet without a location through onOpenPath", async () => {
+    const onOpenSnippet = vi.fn();
+    const onOpenPath = vi.fn();
+    vi.stubGlobal("fetch", async () => json(hit));
+    const view = render(
+      <SearchPane enabled onEnable={() => {}} onOpenPath={onOpenPath} onOpenSnippet={onOpenSnippet} focusToken={0} query="全文" onQueryChange={() => {}} />,
+    );
+    const snippet = await view.findByTitle("全文搜索支持索引");
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(snippet);
+    expect(onOpenPath).toHaveBeenCalledWith("docs/sample.md");
+    expect(onOpenSnippet).not.toHaveBeenCalled();
+  });
+
+  it("opens a file row without a locate request", async () => {
+    const onOpenSnippet = vi.fn();
+    const onOpenPath = vi.fn();
+    vi.stubGlobal("fetch", async () => json(hit));
+    const view = render(
+      <SearchPane enabled onEnable={() => {}} onOpenPath={onOpenPath} onOpenSnippet={onOpenSnippet} focusToken={0} query="全文" onQueryChange={() => {}} />,
+    );
+    const file = await view.findByTitle("docs/sample.md");
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(file);
+    expect(onOpenPath).not.toHaveBeenCalled();
+    expect(onOpenSnippet).not.toHaveBeenCalled();
+    fireEvent.keyDown(file, { key: "Enter" });
+    expect(onOpenPath).toHaveBeenCalledWith("docs/sample.md");
+    expect(onOpenSnippet).not.toHaveBeenCalled();
   });
 });
