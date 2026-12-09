@@ -78,11 +78,15 @@ export const PreviewPane = forwardRef<PreviewPaneHandle, PreviewPaneProps>(
       [onIframeRef],
     );
 
+    const openGeneration = useRef(0);
+    const [readyGeneration, setReadyGeneration] = useState(0);
+
     const revealPreviewIfCurrent = useCallback((path: string) => {
       if (path !== currentPathRef.current) return;
       displayedPathRef.current = path;
       setDisplayedPath(path);
       setNavigatePending(false);
+      setReadyGeneration(openGeneration.current);
     }, []);
 
     const postToFrame = useCallback(
@@ -174,6 +178,7 @@ export const PreviewPane = forwardRef<PreviewPaneHandle, PreviewPaneProps>(
 
         if (action === "skip") return;
 
+        openGeneration.current += 1;
         refreshAssetRefs(path);
 
         if (action === "in-place") {
@@ -298,6 +303,7 @@ export const PreviewPane = forwardRef<PreviewPaneHandle, PreviewPaneProps>(
         return;
       }
       if (displayedPath !== locate.path) return;
+      if (openGeneration.current !== readyGeneration) return;
       if (appliedLocateNonce.current === locate.nonce) return;
       appliedLocateNonce.current = locate.nonce;
       locateClearRef.current?.();
@@ -312,7 +318,7 @@ export const PreviewPane = forwardRef<PreviewPaneHandle, PreviewPaneProps>(
       }
       if (!doc || !win) return;
       locateClearRef.current = revealSearchLine(doc, win, locate.path, locate.loc);
-    }, [locate, displayedPath]);
+    }, [locate, displayedPath, readyGeneration]);
 
     const onIframeLoad = useCallback(() => {
       bindPreviewHotkeys();

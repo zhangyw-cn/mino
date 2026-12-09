@@ -252,6 +252,65 @@ describe("PreviewPane", () => {
     expect(highlightsOf(win!).size).toBe(0);
   });
 
+  it("waits to locate the file again when a switch is still in flight", () => {
+    let win: ReturnType<typeof installPreview> | null = null;
+    const onIframeRef = (node: HTMLIFrameElement | null) => {
+      if (node && !win) {
+        win = installPreview(node, "docs/a.md", '<main id="content"><p>正文</p></main>');
+      }
+    };
+    const locateA: SearchLocateRequest = {
+      path: "docs/a.md",
+      nonce: 1,
+      loc: { line: 0, text: "正文", ranges: [] },
+    };
+    const view = render(
+      <PreviewPane
+        openSignal={{ path: "docs/a.md", force: false, nonce: 1 }}
+        previewWidth="wide"
+        locate={locateA}
+        onIframeRef={onIframeRef}
+      />,
+    );
+    act(() => {
+      window.dispatchEvent(new MessageEvent("message", {
+        origin: window.location.origin,
+        data: previewReadyMessage("docs/a.md"),
+      }));
+    });
+    expect(highlightsOf(win!).has("mino-search-line")).toBe(true);
+    deletedHighlights.length = 0;
+    view.rerender(
+      <PreviewPane
+        openSignal={{ path: "docs/b.md", force: false, nonce: 2 }}
+        previewWidth="wide"
+        locate={{
+          path: "docs/b.md",
+          nonce: 2,
+          loc: { line: 0, text: "别的", ranges: [] },
+        }}
+        onIframeRef={onIframeRef}
+      />,
+    );
+    view.rerender(
+      <PreviewPane
+        openSignal={{ path: "docs/a.md", force: false, nonce: 3 }}
+        previewWidth="wide"
+        locate={{ ...locateA, nonce: 3 }}
+        onIframeRef={onIframeRef}
+      />,
+    );
+    expect(deletedHighlights).not.toContain("mino-search-line");
+    act(() => {
+      window.dispatchEvent(new MessageEvent("message", {
+        origin: window.location.origin,
+        data: previewReadyMessage("docs/a.md"),
+      }));
+    });
+    expect(deletedHighlights).toContain("mino-search-line");
+    expect(highlightsOf(win!).has("mino-search-line")).toBe(true);
+  });
+
   it("does not locate after preview-error", () => {
     const signal: PreviewOpenSignal = { path: "docs/a.md", force: false, nonce: 1 };
     let win: ReturnType<typeof installPreview> | null = null;
