@@ -48,7 +48,7 @@ function toRanges(value: unknown): [number, number][] {
     if (!Array.isArray(item) || item.length !== 2) continue;
     const [start, end] = item as [unknown, unknown];
     if (typeof start !== "number" || typeof end !== "number") continue;
-    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) continue;
+    if (!Number.isInteger(start) || !Number.isInteger(end) || end <= start) continue;
     out.push([start, end]);
   }
   return out;

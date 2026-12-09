@@ -106,6 +106,17 @@ describe("locateSearchLine", () => {
     expect(located!.line.toString()).toBe("hello");
     expect(located!.hits).toEqual([]);
   });
+
+  it("skips a hit whose endpoints are not integers", () => {
+    const doc = docOf("<p>hello</p>");
+    const located = locateSearchLine(doc, "a.html", {
+      line: 0,
+      text: "hello",
+      ranges: [[1.5, 4], [0, 2]],
+    });
+    expect(located!.line.toString()).toBe("hello");
+    expect(located!.hits.map((hit) => hit.toString())).toEqual(["he"]);
+  });
 });
 
 function rect(top: number): DOMRect {

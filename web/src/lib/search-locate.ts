@@ -183,6 +183,7 @@ export function locateSearchLine(doc: Document, path: string, loc: LineLoc): Loc
   if (!found || found.text !== loc.text) return null;
   const hits: Range[] = [];
   for (const [start, end] of loc.ranges) {
+    if (!Number.isInteger(start) || !Number.isInteger(end)) continue;
     if (start < 0 || end > found.units.length || end <= start) continue;
     hits.push(unitRange(found.units, start, end));
   }

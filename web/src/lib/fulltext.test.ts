@@ -55,6 +55,21 @@ describe("toFulltextResponse", () => {
     expect(got.results[0].snippets[0].ranges).toEqual([[1, 3]]);
   });
 
+  it("drops ranges whose endpoints are not integers", () => {
+    const got = toFulltextResponse({
+      results: [{
+        path: "a.md",
+        snippets: [{
+          text: "abcd",
+          ranges: [[1.5, 3], [0, 2]],
+          loc: { line: 0, text: "abcd", ranges: [[1.5, 3], [0, 2]] },
+        }],
+      }],
+    });
+    expect(got.results[0].snippets[0].ranges).toEqual([[0, 2]]);
+    expect(got.results[0].snippets[0].loc).toEqual({ line: 0, text: "abcd", ranges: [[0, 2]] });
+  });
+
   it("keeps a valid snippet location", () => {
     const got = toFulltextResponse({
       results: [{
