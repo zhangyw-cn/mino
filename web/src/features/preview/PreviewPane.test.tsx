@@ -27,10 +27,6 @@ function frameDocument(html: string): Document {
   return doc;
 }
 
-function highlightsOf(win: Window) {
-  return (win as Window & { CSS: { highlights: { map: Map<string, unknown> } } }).CSS.highlights.map;
-}
-
 const deletedHighlights: string[] = [];
 
 function installPreview(node: HTMLIFrameElement, path: string, html: string) {
@@ -59,6 +55,10 @@ function installPreview(node: HTMLIFrameElement, path: string, html: string) {
   Object.defineProperty(node, "contentDocument", { configurable: true, get: () => doc });
   Object.defineProperty(node, "contentWindow", { configurable: true, get: () => win });
   return win;
+}
+
+function highlightsOf(win: ReturnType<typeof installPreview>) {
+  return win.CSS.highlights.map;
 }
 
 const helloLoc: SearchLocateRequest = {
@@ -255,7 +255,7 @@ describe("PreviewPane", () => {
   it("does not locate after preview-error", () => {
     const signal: PreviewOpenSignal = { path: "docs/a.md", force: false, nonce: 1 };
     let win: ReturnType<typeof installPreview> | null = null;
-    const view = render(
+    render(
       <PreviewPane
         openSignal={signal}
         previewWidth="wide"

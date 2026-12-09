@@ -146,7 +146,7 @@ describe("revealSearchLine", () => {
     expect(cleanup).not.toBeNull();
     expect(scroller.scrollTop).toBe(156);
     if (original) Range.prototype.getBoundingClientRect = original;
-    else delete Range.prototype.getBoundingClientRect;
+    else Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
   });
 
   it("opens details, registers both highlights, and clears them after 1600ms", () => {
@@ -185,7 +185,7 @@ describe("revealSearchLine", () => {
     cleanup?.();
     expect(deleted).toContain("mino-search-line");
     if (originalRect) Range.prototype.getBoundingClientRect = originalRect;
-    else delete Range.prototype.getBoundingClientRect;
+    else Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
   });
 
   it("does not scroll when the line text does not match", () => {

@@ -204,6 +204,11 @@ type HighlightWindow = Window & {
   CSS?: { highlights?: { set(name: string, value: unknown): void; delete(name: string): void } };
 };
 
+type ElementRealmWindow = Window & {
+  HTMLElement: typeof HTMLElement;
+  HTMLDetailsElement: typeof HTMLDetailsElement;
+};
+
 function isScrollable(el: HTMLElement, win: Window): boolean {
   const overflowY = win.getComputedStyle(el).overflowY;
   if (overflowY !== "auto" && overflowY !== "scroll" && overflowY !== "overlay") return false;
@@ -214,7 +219,7 @@ function scrollRangeIntoView(range: Range, win: Window): void {
   const ancestors: HTMLElement[] = [];
   let node: Node | null = range.startContainer;
   while (node && node !== win.document) {
-    if (node instanceof win.HTMLElement && isScrollable(node, win)) ancestors.push(node);
+    if (node instanceof (win as ElementRealmWindow).HTMLElement && isScrollable(node, win)) ancestors.push(node);
     node = node.parentNode;
   }
   for (const el of ancestors) {
@@ -227,7 +232,7 @@ function scrollRangeIntoView(range: Range, win: Window): void {
 function openDetails(range: Range, win: Window): void {
   let node: Node | null = range.startContainer;
   while (node) {
-    if (node instanceof win.HTMLDetailsElement) node.open = true;
+    if (node instanceof (win as ElementRealmWindow).HTMLDetailsElement) node.open = true;
     node = node.parentNode;
   }
 }
