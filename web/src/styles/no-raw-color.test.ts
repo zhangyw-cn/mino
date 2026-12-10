@@ -32,6 +32,7 @@ describe("raw colors", () => {
       if (path.endsWith(`${join("lib", "search-locate.ts")}`)) {
         // Highlight fallback for iframes that do not have the token variable.
         text = text.replaceAll("var(--mino-accent, #4493f8)", "var(--mino-accent)");
+        text = text.replaceAll("var(--mino-bg-canvas, #0d1117)", "var(--mino-bg-canvas)");
       }
       if (literal.test(text)) offenders.push(relative(srcRoot, path));
     }

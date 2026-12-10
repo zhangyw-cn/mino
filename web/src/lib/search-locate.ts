@@ -193,15 +193,23 @@ export function locateSearchLine(doc: Document, path: string, loc: LineLoc): Loc
 export const SEARCH_SCROLL_MARGIN = 44;
 export const SEARCH_HIGHLIGHT_MS = 1600;
 
-const HIGHLIGHT_CSS = `::highlight(mino-search-line) {
-  background-color: color-mix(in srgb, var(--mino-accent, #4493f8) 15%, transparent);
+function highlightCss(doc: Document): string {
+  const strength = doc.documentElement.getAttribute("data-theme") === "light" ? 24 : 32;
+  return `::highlight(mino-search-line) {
+  background-color: color-mix(in srgb, var(--mino-accent, #4493f8) ${strength}%, transparent);
 }
 ::highlight(mino-search-hit) {
-  background-color: color-mix(in srgb, var(--mino-accent, #4493f8) 35%, transparent);
+  background-color: var(--mino-accent, #4493f8);
+  color: var(--mino-bg-canvas, #0d1117);
 }`;
+}
+
+function assignPriority(highlight: object, priority: number): void {
+  if ("priority" in highlight) (highlight as { priority: number }).priority = priority;
+}
 
 type HighlightWindow = Window & {
-  Highlight?: new (...ranges: Range[]) => unknown;
+  Highlight?: new (...ranges: Range[]) => object;
   CSS?: { highlights?: { set(name: string, value: unknown): void; delete(name: string): void } };
 };
 
@@ -248,13 +256,19 @@ function clearSearchHighlight(doc: Document, win: Window): void {
 function applySearchHighlight(doc: Document, win: Window, located: LocatedLine): void {
   const host = win as HighlightWindow;
   if (!host.Highlight || !host.CSS?.highlights) return;
-  host.CSS.highlights.set("mino-search-line", new host.Highlight(located.line));
-  host.CSS.highlights.set("mino-search-hit", new host.Highlight(...located.hits));
-  if (doc.querySelector("style[data-mino-search-highlight]")) return;
-  const style = doc.createElement("style");
-  style.setAttribute("data-mino-search-highlight", "");
-  style.textContent = HIGHLIGHT_CSS;
-  (doc.head ?? doc.documentElement).appendChild(style);
+  const lineHl = new host.Highlight(located.line);
+  const hitHl = new host.Highlight(...located.hits);
+  assignPriority(lineHl, 0);
+  assignPriority(hitHl, 1);
+  host.CSS.highlights.set("mino-search-line", lineHl);
+  host.CSS.highlights.set("mino-search-hit", hitHl);
+  let style = doc.querySelector("style[data-mino-search-highlight]");
+  if (!style) {
+    style = doc.createElement("style");
+    style.setAttribute("data-mino-search-highlight", "");
+    (doc.head ?? doc.documentElement).appendChild(style);
+  }
+  style.textContent = highlightCss(doc);
 }
 
 export function revealSearchLine(

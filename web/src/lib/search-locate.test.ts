@@ -164,15 +164,16 @@ describe("revealSearchLine", () => {
     vi.useFakeTimers();
     vi.spyOn(window, "scrollBy").mockImplementation(() => {});
     const page = docOf("<details><p>隐藏的正文</p></details>");
-    const highlights = new Map<string, unknown>();
+    const highlights = new Map<string, { priority: number }>();
     const deleted: string[] = [];
-    (window as Window & { Highlight: new (...ranges: Range[]) => unknown }).Highlight = class {
+    (window as unknown as Window & { Highlight: new (...ranges: Range[]) => { ranges: Range[]; priority: number } }).Highlight = class {
       ranges: Range[];
+      priority = -1;
       constructor(...ranges: Range[]) { this.ranges = ranges; }
     };
     (window as Window & { CSS: { highlights: { set: (n: string, v: unknown) => void; delete: (n: string) => void } } }).CSS = {
       highlights: {
-        set(name: string, value: unknown) { highlights.set(name, value); },
+        set(name: string, value: unknown) { highlights.set(name, value as { priority: number }); },
         delete(name: string) { deleted.push(name); highlights.delete(name); },
       },
     };
@@ -188,8 +189,14 @@ describe("revealSearchLine", () => {
     expect(highlights.has("mino-search-hit")).toBe(true);
     const style = page.querySelector("style[data-mino-search-highlight]");
     expect(style?.textContent).toContain("mino-search-line");
-    expect(style?.textContent).toContain("#4493f8) 15%");
-    expect(style?.textContent).toContain("#4493f8) 35%");
+    expect(style?.textContent).toContain("#4493f8) 32%");
+    expect(style?.textContent).toContain("background-color: var(--mino-accent, #4493f8);");
+    expect(style?.textContent).toContain("color: var(--mino-bg-canvas, #0d1117);");
+    expect(style?.textContent).not.toContain("35%");
+    const lineHl = highlights.get("mino-search-line") as { priority: number };
+    const hitHl = highlights.get("mino-search-hit") as { priority: number };
+    expect(lineHl.priority).toBe(0);
+    expect(hitHl.priority).toBe(1);
     vi.advanceTimersByTime(1600);
     expect(highlights.has("mino-search-line")).toBe(false);
     expect(page.querySelector("style[data-mino-search-highlight]")).toBeNull();
@@ -204,5 +211,24 @@ describe("revealSearchLine", () => {
     const scrolled = vi.spyOn(window, "scrollBy");
     expect(revealSearchLine(page, window, "a.html", { line: 0, text: "nope", ranges: [] })).toBeNull();
     expect(scrolled).not.toHaveBeenCalled();
+  });
+
+  it("uses a 24% line wash when the preview document is light", () => {
+    vi.useFakeTimers();
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    const page = docOf("<p>hello</p>");
+    page.documentElement.setAttribute("data-theme", "light");
+    const originalRect = Range.prototype.getBoundingClientRect;
+    Range.prototype.getBoundingClientRect = () => rect(0);
+    (window as Window & { Highlight: new (...ranges: Range[]) => unknown }).Highlight = class {
+      constructor(..._ranges: Range[]) {}
+    };
+    (window as Window & { CSS: { highlights: { set: (n: string, v: unknown) => void; delete: (n: string) => void } } }).CSS = {
+      highlights: { set() {}, delete() {} },
+    };
+    revealSearchLine(page, window, "a.html", { line: 0, text: "hello", ranges: [[0, 2]] });
+    expect(page.querySelector("style[data-mino-search-highlight]")?.textContent).toContain("#4493f8) 24%");
+    if (originalRect) Range.prototype.getBoundingClientRect = originalRect;
+    else Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
   });
 });
