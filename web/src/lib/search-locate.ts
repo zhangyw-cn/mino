@@ -253,9 +253,23 @@ function isCalloutElement(el: Element, win: Window): boolean {
   return false;
 }
 
-function classifyLine(range: Range, win: Window): "callout" | "visible" {
-  for (const el of ancestorElements(range.startContainer)) {
+type LineKind = "callout" | "reveal" | "visible";
+
+function revealReason(el: Element, win: Window): "visibility" | "opacity" | null {
+  const style = win.getComputedStyle(el);
+  if (style.visibility === "hidden") return "visibility";
+  if (style.visibility === "collapse" && el.getBoundingClientRect().height > 0) return "visibility";
+  if (opacityZero(style.opacity)) return "opacity";
+  return null;
+}
+
+function classifyLine(range: Range, win: Window): LineKind {
+  const list = ancestorElements(range.startContainer);
+  for (const el of list) {
     if (isCalloutElement(el, win)) return "callout";
+  }
+  for (const el of list) {
+    if (revealReason(el, win)) return "reveal";
   }
   return "visible";
 }
@@ -342,6 +356,57 @@ function calloutAnchor(range: Range, win: Window): HTMLElement | null {
   return null;
 }
 
+type StylePatch = { element: HTMLElement; prop: string; previous: string };
+
+function remember(patches: StylePatch[], el: HTMLElement, prop: string, value: string): void {
+  if (patches.some((patch) => patch.element === el && patch.prop === prop)) return;
+  patches.push({ element: el, prop, previous: el.style.getPropertyValue(prop) });
+  el.style.setProperty(prop, value);
+}
+
+function applyReveal(range: Range, win: Window): StylePatch[] {
+  const patches: StylePatch[] = [];
+  const HTMLElementCtor = (win as ElementRealmWindow).HTMLElement;
+  for (const el of ancestorElements(range.startContainer)) {
+    if (!(el instanceof HTMLElementCtor)) continue;
+    const reason = revealReason(el, win);
+    if (reason === "visibility") remember(patches, el, "visibility", "visible");
+    if (reason === "opacity") remember(patches, el, "opacity", "1");
+  }
+  return patches;
+}
+
+function restorePatches(patches: StylePatch[]): void {
+  for (const patch of patches) {
+    if (!patch.element.isConnected) continue;
+    if (patch.previous) patch.element.style.setProperty(patch.prop, patch.previous);
+    else patch.element.style.removeProperty(patch.prop);
+  }
+}
+
+function positiveArea(a: DOMRect, b: DOMRect): boolean {
+  const width = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+  const height = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+  return width > 0 && height > 0;
+}
+
+function intersectsViewport(range: Range, win: Window): boolean {
+  const view = {
+    left: 0, top: 0, right: win.innerWidth, bottom: win.innerHeight,
+  } as DOMRect;
+  return Array.from(range.getClientRects()).some((rect) => rect.width > 0 && rect.height > 0 && positiveArea(rect, view));
+}
+
+function stillObscured(range: Range, win: Window): boolean {
+  for (const el of ancestorElements(range.startContainer)) {
+    const style = win.getComputedStyle(el);
+    if (style.visibility === "hidden" || style.visibility === "collapse") return true;
+    if (opacityZero(style.opacity)) return true;
+    if (style.display === "none") return true;
+  }
+  return !intersectsViewport(range, win);
+}
+
 function isScrollable(el: HTMLElement, win: Window): boolean {
   const overflowY = win.getComputedStyle(el).overflowY;
   if (overflowY !== "auto" && overflowY !== "scroll" && overflowY !== "overlay") return false;
@@ -403,18 +468,21 @@ export function revealSearchLine(
 ): (() => void) | null {
   const located = locateSearchLine(doc, path, loc);
   if (!located) return null;
+  const patches: StylePatch[] = [];
   let timer: ReturnType<Window["setTimeout"]> | null = null;
   const cleanup = () => {
     if (timer !== null) {
       win.clearTimeout(timer);
       timer = null;
     }
+    restorePatches(patches);
+    patches.length = 0;
     clearSearchHighlight(doc, win);
     doc.querySelector("[data-mino-search-callout]")?.remove();
   };
   try {
     openDetails(located.line, win);
-    let kind: "callout" | "visible" = "visible";
+    let kind: LineKind = "visible";
     try {
       kind = classifyLine(located.line, win);
     } catch {
@@ -431,7 +499,25 @@ export function revealSearchLine(
       timer = win.setTimeout(cleanup, SEARCH_HIGHLIGHT_MS);
       return cleanup;
     }
-    scrollRangeIntoView(located.line, win);
+    if (kind === "reveal") {
+      patches.push(...applyReveal(located.line, win));
+      scrollRangeIntoView(located.line, win);
+      if (stillObscured(located.line, win)) {
+        restorePatches(patches);
+        patches.length = 0;
+        const anchor = calloutAnchor(located.line, win);
+        if (anchor) {
+          const anchorRange = doc.createRange();
+          anchorRange.selectNode(anchor);
+          scrollRangeIntoView(anchorRange, win);
+        }
+        doc.documentElement.appendChild(buildCallout(doc, loc));
+        timer = win.setTimeout(cleanup, SEARCH_HIGHLIGHT_MS);
+        return cleanup;
+      }
+    } else {
+      scrollRangeIntoView(located.line, win);
+    }
     applySearchHighlight(doc, win, located);
     timer = win.setTimeout(cleanup, SEARCH_HIGHLIGHT_MS);
     return cleanup;

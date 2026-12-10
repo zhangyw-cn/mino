@@ -1,8 +1,31 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { locateSearchLine, revealSearchLine, visibleLines } from "./search-locate";
 
+function documentImpl(doc: Document): { _defaultView: Window | null } | null {
+  for (const key of Object.getOwnPropertySymbols(doc)) {
+    const impl = (doc as unknown as Record<symbol, { _defaultView?: Window | null } | undefined>)[key];
+    if (impl && typeof impl === "object" && "_defaultView" in impl) return impl as { _defaultView: Window | null };
+  }
+  return null;
+}
+
 function docOf(html: string): Document {
-  return new DOMParser().parseFromString(html, "text/html");
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  const impl = documentImpl(doc);
+  const head = doc.head;
+  if (!impl || !head) return doc;
+  // jsdom installs a <style> sheet only while the document has a default view.
+  // DOMParser leaves that null, so lend the test window for the append and put it back.
+  const appendChild = head.appendChild.bind(head);
+  head.appendChild = <T extends Node>(node: T): T => {
+    impl._defaultView = window;
+    try {
+      return appendChild(node);
+    } finally {
+      impl._defaultView = null;
+    }
+  };
+  return doc;
 }
 
 function linesOf(html: string): string[] {
@@ -350,5 +373,93 @@ describe("revealSearchLine", () => {
     revealSearchLine(page, window, "a.html", { line: 0, text: "秘密", ranges: [[0, 2]] });
     expect(page.querySelector("[data-mino-search-callout]")?.textContent).toContain("秘密");
     expect(page.querySelector("tr")!.style.visibility).toBe("collapse");
+  });
+
+  function box(left: number, top: number, width: number, height: number): DOMRect {
+    return {
+      x: left, y: top, left, top, width, height,
+      right: left + width, bottom: top + height,
+      toJSON() { return {}; },
+    } as DOMRect;
+  }
+
+  function mockInsideViewport() {
+    const rect = box(0, 80, 40, 20);
+    const originalClient = Range.prototype.getClientRects;
+    const originalBox = Range.prototype.getBoundingClientRect;
+    Range.prototype.getClientRects = (() => [rect]) as unknown as typeof Range.prototype.getClientRects;
+    Range.prototype.getBoundingClientRect = () => rect;
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 800 });
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 600 });
+    return () => {
+      Range.prototype.getClientRects = originalClient;
+      Range.prototype.getBoundingClientRect = originalBox;
+    };
+  }
+
+  it("reveals visibility:hidden text and restores the inline value", () => {
+    vi.useFakeTimers();
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    const highlights = installHighlight();
+    const restore = mockInsideViewport();
+    const page = docOf('<p style="visibility:hidden">看得见</p>');
+    const cleanup = revealSearchLine(page, window, "a.html", {
+      line: 0, text: "看得见", ranges: [[0, 2]],
+    });
+    expect(page.querySelector("p")!.style.visibility).toBe("visible");
+    expect(highlights.has("mino-search-hit")).toBe(true);
+    expect(page.querySelector("[data-mino-search-callout]")).toBeNull();
+    vi.advanceTimersByTime(1600);
+    expect(page.querySelector("p")!.style.visibility).toBe("hidden");
+    expect(highlights.has("mino-search-hit")).toBe(false);
+    cleanup?.();
+    restore();
+  });
+
+  it("reveals opacity 0 from a stylesheet rule by removing the inline override", () => {
+    vi.useFakeTimers();
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    installHighlight();
+    const restore = mockInsideViewport();
+    const page = docOf("<p>淡出</p>");
+    const style = page.createElement("style");
+    style.textContent = "p { opacity: 0 }";
+    page.head.appendChild(style);
+    const cleanup = revealSearchLine(page, window, "a.html", {
+      line: 0, text: "淡出", ranges: [[0, 1]],
+    });
+    expect(page.querySelector("p")!.style.opacity).toBe("1");
+    vi.advanceTimersByTime(1600);
+    expect(page.querySelector("p")!.style.opacity).toBe("");
+    cleanup?.();
+    restore();
+  });
+
+  it("reveals a collapsed box that still has height", () => {
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    installHighlight();
+    const restore = mockInsideViewport();
+    const page = docOf('<p style="visibility:collapse">折叠</p>');
+    vi.spyOn(page.querySelector("p")!, "getBoundingClientRect").mockReturnValue(box(0, 0, 80, 20));
+    revealSearchLine(page, window, "a.html", { line: 0, text: "折叠", ranges: [[0, 2]] });
+    expect(page.querySelector("p")!.style.visibility).toBe("visible");
+    expect(page.querySelector("[data-mino-search-callout]")).toBeNull();
+    restore();
+  });
+
+  it("clears the previous callout when cleanup runs before the next locate", () => {
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    installHighlight();
+    const page = docOf('<p style="display:none">第一行</p>');
+    const first = revealSearchLine(page, window, "a.html", {
+      line: 0, text: "第一行", ranges: [],
+    });
+    first?.();
+    page.body.innerHTML = "<p>第二行</p>";
+    const restore = mockInsideViewport();
+    revealSearchLine(page, window, "a.html", { line: 0, text: "第二行", ranges: [[0, 2]] });
+    expect(page.querySelector("[data-mino-search-callout]")).toBeNull();
+    expect(page.querySelector("style[data-mino-search-highlight]")).not.toBeNull();
+    restore();
   });
 });
