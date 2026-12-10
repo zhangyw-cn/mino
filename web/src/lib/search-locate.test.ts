@@ -472,7 +472,7 @@ describe("revealSearchLine", () => {
     const outside = box(0, 400, 40, 20);
     const originalClient = Range.prototype.getClientRects;
     const originalBox = Range.prototype.getBoundingClientRect;
-    Range.prototype.getClientRects = (() => [clipper.style.overflow === "visible" ? inside : outside]) as typeof Range.prototype.getClientRects;
+    Range.prototype.getClientRects = (() => [clipper.style.overflow === "visible" ? inside : outside]) as unknown as typeof Range.prototype.getClientRects;
     Range.prototype.getBoundingClientRect = () => (clipper.style.overflow === "visible" ? inside : outside);
     vi.spyOn(clipper, "getBoundingClientRect").mockReturnValue(box(0, 0, 100, 40));
     Object.defineProperty(window, "innerWidth", { configurable: true, value: 800 });
@@ -494,7 +494,7 @@ describe("revealSearchLine", () => {
     const away = box(-9000, 0, 20, 20);
     const originalClient = Range.prototype.getClientRects;
     const originalBox = Range.prototype.getBoundingClientRect;
-    Range.prototype.getClientRects = (() => [away]) as typeof Range.prototype.getClientRects;
+    Range.prototype.getClientRects = (() => [away]) as unknown as typeof Range.prototype.getClientRects;
     Range.prototype.getBoundingClientRect = () => away;
     Object.defineProperty(window, "innerWidth", { configurable: true, value: 800 });
     Object.defineProperty(window, "innerHeight", { configurable: true, value: 600 });
@@ -539,7 +539,7 @@ describe("revealSearchLine", () => {
     const outside = box(0, 800, 40, 20);
     const originalClient = Range.prototype.getClientRects;
     const originalBox = Range.prototype.getBoundingClientRect;
-    Range.prototype.getClientRects = (() => [clipper.style.overflow === "visible" ? inside : outside]) as typeof Range.prototype.getClientRects;
+    Range.prototype.getClientRects = (() => [clipper.style.overflow === "visible" ? inside : outside]) as unknown as typeof Range.prototype.getClientRects;
     Range.prototype.getBoundingClientRect = () => (clipper.style.overflow === "visible" ? inside : outside);
     vi.spyOn(clipper, "getBoundingClientRect").mockReturnValue(box(0, 0, 100, 40));
     Object.defineProperty(window, "innerWidth", { configurable: true, value: 800 });
@@ -583,7 +583,7 @@ describe("revealSearchLine", () => {
     const originalClient = Range.prototype.getClientRects;
     const originalBox = Range.prototype.getBoundingClientRect;
     const current = () => (clipper.scrollLeft === 0 ? outside : inside);
-    Range.prototype.getClientRects = (() => [current()]) as typeof Range.prototype.getClientRects;
+    Range.prototype.getClientRects = (() => [current()]) as unknown as typeof Range.prototype.getClientRects;
     Range.prototype.getBoundingClientRect = () => current();
     vi.spyOn(clipper, "getBoundingClientRect").mockReturnValue(border);
     Object.defineProperty(window, "innerWidth", { configurable: true, value: 800 });
@@ -609,7 +609,7 @@ describe("revealSearchLine", () => {
     const outside = box(180, 8, 40, 20);
     const originalClient = Range.prototype.getClientRects;
     const originalBox = Range.prototype.getBoundingClientRect;
-    Range.prototype.getClientRects = (() => [outside]) as typeof Range.prototype.getClientRects;
+    Range.prototype.getClientRects = (() => [outside]) as unknown as typeof Range.prototype.getClientRects;
     Range.prototype.getBoundingClientRect = () => outside;
     vi.spyOn(clipper, "getBoundingClientRect").mockReturnValue(box(0, 0, 100, 40));
     Object.defineProperty(window, "innerWidth", { configurable: true, value: 800 });
