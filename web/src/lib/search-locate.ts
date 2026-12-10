@@ -422,47 +422,12 @@ function intersectsViewport(range: Range, win: Window): boolean {
   return Array.from(range.getClientRects()).some((rect) => rect.width > 0 && rect.height > 0 && positiveArea(rect, view));
 }
 
-function importantVisibilityHides(el: Element, win: Window): boolean {
-  const HTMLElementCtor = (win as ElementRealmWindow).HTMLElement;
-  if (el instanceof HTMLElementCtor && el.style.getPropertyPriority("visibility") === "important") return false;
-  const sheets = el.ownerDocument?.styleSheets;
-  if (!sheets) return false;
-  let hides = false;
-  let shows = false;
-  for (const sheet of Array.from(sheets)) {
-    let rules: CSSRuleList;
-    try {
-      rules = sheet.cssRules;
-    } catch {
-      continue;
-    }
-    for (const rule of Array.from(rules)) {
-      const styleRule = rule as CSSStyleRule;
-      const style = styleRule.style;
-      const selector = styleRule.selectorText;
-      if (!style || !selector || style.getPropertyPriority("visibility") !== "important") continue;
-      const value = style.getPropertyValue("visibility");
-      if (value !== "hidden" && value !== "collapse" && value !== "visible") continue;
-      try {
-        if (!el.matches(selector)) continue;
-      } catch {
-        continue;
-      }
-      if (value === "visible") shows = true;
-      else hides = true;
-    }
-  }
-  return hides && !shows;
-}
-
 function stillObscured(range: Range, win: Window): boolean {
   for (const el of ancestorElements(range.startContainer)) {
     const style = win.getComputedStyle(el);
     if (style.visibility === "hidden" || style.visibility === "collapse") return true;
     if (opacityZero(style.opacity)) return true;
     if (style.display === "none") return true;
-    // jsdom lets a normal inline value replace an author !important rule.
-    if (importantVisibilityHides(el, win)) return true;
   }
   return !intersectsViewport(range, win);
 }

@@ -510,10 +510,20 @@ describe("revealSearchLine", () => {
     vi.spyOn(window, "scrollBy").mockImplementation(() => {});
     const highlights = installHighlight();
     const restore = mockInsideViewport();
-    const page = docOf("<p>压住</p>");
-    const style = page.createElement("style");
-    style.textContent = "p { visibility: hidden !important }";
-    page.head.appendChild(style);
+    const page = docOf('<p style="visibility:hidden">压住</p>');
+    const paragraph = page.querySelector("p")!;
+    const realGetComputedStyle = window.getComputedStyle.bind(window);
+    vi.spyOn(window, "getComputedStyle").mockImplementation((el) => {
+      const style = realGetComputedStyle(el);
+      if (el !== paragraph) return style;
+      return new Proxy(style, {
+        get(target, prop, receiver) {
+          if (prop === "visibility") return "hidden";
+          const value = Reflect.get(target, prop, receiver);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      });
+    });
     revealSearchLine(page, window, "a.html", { line: 0, text: "压住", ranges: [[0, 1]] });
     expect(highlights.has("mino-search-line")).toBe(false);
     expect(page.querySelector("[data-mino-search-callout]")?.textContent).toContain("压住");
