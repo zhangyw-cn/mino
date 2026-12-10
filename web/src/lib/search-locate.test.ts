@@ -553,25 +553,73 @@ describe("revealSearchLine", () => {
     Range.prototype.getBoundingClientRect = originalBox;
   });
 
-  it("opens only the clipping axis and leaves the scrolling axis scrollable", () => {
+  function stubPairedOverflow(clipper: HTMLElement) {
+    const realGetComputedStyle = window.getComputedStyle.bind(window);
+    vi.spyOn(window, "getComputedStyle").mockImplementation((el) => {
+      const style = realGetComputedStyle(el);
+      if (el !== clipper) return style;
+      return new Proxy(style, {
+        get(target, prop, receiver) {
+          if (prop === "overflowX") return clipper.style.overflowX === "visible" ? "auto" : "hidden";
+          if (prop === "overflowY") return "scroll";
+          const value = Reflect.get(target, prop, receiver);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      });
+    });
+  }
+
+  it("scrolls a visible axis that computes back to auto into the border box", () => {
     vi.spyOn(window, "scrollBy").mockImplementation(() => {});
-    installHighlight();
+    const highlights = installHighlight();
     const page = docOf('<div style="overflow-x:hidden;overflow-y:scroll"><p>横裁</p></div>');
     const clipper = page.querySelector("div")!;
-    const inside = box(0, 80, 40, 20);
-    const outside = box(200, 10, 40, 20);
+    stubPairedOverflow(clipper);
+    Object.defineProperty(clipper, "scrollWidth", { value: 400 });
+    Object.defineProperty(clipper, "clientWidth", { value: 100 });
+    const border = box(0, 0, 100, 40);
+    const outside = box(180, 8, 40, 20);
+    const inside = box(8, 8, 40, 20);
     const originalClient = Range.prototype.getClientRects;
     const originalBox = Range.prototype.getBoundingClientRect;
-    Range.prototype.getClientRects = (() => [clipper.style.overflowX === "visible" ? inside : outside]) as typeof Range.prototype.getClientRects;
-    Range.prototype.getBoundingClientRect = () => (clipper.style.overflowX === "visible" ? inside : outside);
+    const current = () => (clipper.scrollLeft === 0 ? outside : inside);
+    Range.prototype.getClientRects = (() => [current()]) as typeof Range.prototype.getClientRects;
+    Range.prototype.getBoundingClientRect = () => current();
+    vi.spyOn(clipper, "getBoundingClientRect").mockReturnValue(border);
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 800 });
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 600 });
+    revealSearchLine(page, window, "a.html", { line: 0, text: "横裁", ranges: [[0, 2]] });
+    expect(clipper.scrollLeft).toBe(180 - 44);
+    expect(highlights.has("mino-search-hit")).toBe(true);
+    expect(page.querySelector("[data-mino-search-callout]")).toBeNull();
+    expect(clipper.style.overflowY).toBe("scroll");
+    expect(clipper.style.overflow).not.toBe("visible");
+    Range.prototype.getClientRects = originalClient;
+    Range.prototype.getBoundingClientRect = originalBox;
+  });
+
+  it("uses a callout when a computed-auto axis cannot scroll the line into the box", () => {
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    const highlights = installHighlight();
+    const page = docOf('<div style="overflow-x:hidden;overflow-y:scroll"><p>横裁</p></div>');
+    const clipper = page.querySelector("div")!;
+    stubPairedOverflow(clipper);
+    Object.defineProperty(clipper, "scrollWidth", { value: 100 });
+    Object.defineProperty(clipper, "clientWidth", { value: 100 });
+    const outside = box(180, 8, 40, 20);
+    const originalClient = Range.prototype.getClientRects;
+    const originalBox = Range.prototype.getBoundingClientRect;
+    Range.prototype.getClientRects = (() => [outside]) as typeof Range.prototype.getClientRects;
+    Range.prototype.getBoundingClientRect = () => outside;
     vi.spyOn(clipper, "getBoundingClientRect").mockReturnValue(box(0, 0, 100, 40));
     Object.defineProperty(window, "innerWidth", { configurable: true, value: 800 });
     Object.defineProperty(window, "innerHeight", { configurable: true, value: 600 });
     revealSearchLine(page, window, "a.html", { line: 0, text: "横裁", ranges: [[0, 2]] });
+    expect(highlights.has("mino-search-line")).toBe(false);
+    expect(highlights.has("mino-search-hit")).toBe(false);
+    expect(page.querySelector("[data-mino-search-callout]")).not.toBeNull();
+    expect(clipper.style.overflowX).not.toBe("visible");
     expect(clipper.style.overflowY).toBe("scroll");
-    expect(clipper.style.overflowX).toBe("visible");
-    expect(clipper.style.overflow).not.toBe("visible");
-    expect(window.getComputedStyle(clipper).overflowY).toBe("scroll");
     Range.prototype.getClientRects = originalClient;
     Range.prototype.getBoundingClientRect = originalBox;
   });

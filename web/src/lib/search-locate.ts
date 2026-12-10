@@ -402,7 +402,26 @@ function clippingAxes(style: CSSStyleDeclaration): { x: boolean; y: boolean } {
   return { x: axisClips(x), y: axisClips(y) };
 }
 
-function relaxClip(patches: StylePatch[], el: HTMLElement, win: Window): void {
+function scrollAxisBy(el: HTMLElement, range: Range, axis: "x" | "y"): void {
+  const next = range.getBoundingClientRect();
+  const box = el.getBoundingClientRect();
+  if (axis === "x") el.scrollLeft += next.left - box.left - SEARCH_SCROLL_MARGIN;
+  else el.scrollTop += next.top - box.top - SEARCH_SCROLL_MARGIN;
+}
+
+function missesBorderBox(el: Element, range: Range): boolean {
+  const box = el.getBoundingClientRect();
+  return !Array.from(range.getClientRects()).some((rect) => rect.width > 0 && rect.height > 0 && positiveArea(rect, box));
+}
+
+// A specified visible axis computes to auto when the other axis is neither visible nor clip.
+function relaxClip(
+  patches: StylePatch[],
+  el: HTMLElement,
+  range: Range,
+  win: Window,
+  scrolledY: Set<HTMLElement>,
+): boolean {
   const style = win.getComputedStyle(el);
   const axes = clippingAxes(style);
   const keepScroll = axisScrolls(style.overflowX) || axisScrolls(style.overflowY);
@@ -414,19 +433,35 @@ function relaxClip(patches: StylePatch[], el: HTMLElement, win: Window): void {
   }
   remember(patches, el, "clip", "auto");
   remember(patches, el, "clip-path", "none");
+
+  const after = win.getComputedStyle(el);
+  let paired = false;
+  if (axes.x && axisScrolls(after.overflowX)) {
+    paired = true;
+    if (el.scrollWidth > el.clientWidth) scrollAxisBy(el, range, "x");
+  }
+  if (axes.y && axisScrolls(after.overflowY)) {
+    paired = true;
+    if (el.scrollHeight > el.clientHeight) {
+      scrollAxisBy(el, range, "y");
+      scrolledY.add(el);
+    }
+  }
+  return paired;
 }
 
-function applyReveal(range: Range, win: Window): StylePatch[] {
+function applyReveal(range: Range, win: Window, scrolledY: Set<HTMLElement>): { patches: StylePatch[]; paired: HTMLElement[] } {
   const patches: StylePatch[] = [];
+  const paired: HTMLElement[] = [];
   const HTMLElementCtor = (win as ElementRealmWindow).HTMLElement;
   for (const el of ancestorElements(range.startContainer)) {
     if (!(el instanceof HTMLElementCtor)) continue;
     const fixes = revealFixes(el, range, win);
     if (fixes.includes("visibility")) remember(patches, el, "visibility", "visible");
     if (fixes.includes("opacity")) remember(patches, el, "opacity", "1");
-    if (fixes.includes("clip")) relaxClip(patches, el, win);
+    if (fixes.includes("clip") && relaxClip(patches, el, range, win, scrolledY)) paired.push(el);
   }
-  return patches;
+  return { patches, paired };
 }
 
 function restorePatches(patches: StylePatch[]): void {
@@ -466,7 +501,7 @@ function isScrollable(el: HTMLElement, win: Window): boolean {
   return el.scrollHeight > el.clientHeight;
 }
 
-function scrollRangeIntoView(range: Range, win: Window): void {
+function scrollRangeIntoView(range: Range, win: Window, skipY?: Set<HTMLElement>): void {
   const ancestors: HTMLElement[] = [];
   let node: Node | null = range.startContainer;
   while (node && node !== win.document) {
@@ -474,6 +509,7 @@ function scrollRangeIntoView(range: Range, win: Window): void {
     node = node.parentNode;
   }
   for (const el of ancestors) {
+    if (skipY?.has(el)) continue;
     const next = range.getBoundingClientRect();
     el.scrollTop += next.top - el.getBoundingClientRect().top - SEARCH_SCROLL_MARGIN;
   }
@@ -553,9 +589,12 @@ export function revealSearchLine(
       return cleanup;
     }
     if (kind === "reveal") {
-      patches.push(...applyReveal(located.line, win));
-      scrollRangeIntoView(located.line, win);
-      if (stillObscured(located.line, win)) {
+      const scrolledY = new Set<HTMLElement>();
+      const applied = applyReveal(located.line, win, scrolledY);
+      patches.push(...applied.patches);
+      scrollRangeIntoView(located.line, win, scrolledY);
+      const pairedStillClipped = applied.paired.some((el) => missesBorderBox(el, located.line));
+      if (stillObscured(located.line, win) || pairedStillClipped) {
         restorePatches(patches);
         patches.length = 0;
         const anchor = calloutAnchor(located.line, win);
