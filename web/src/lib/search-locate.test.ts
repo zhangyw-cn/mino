@@ -623,4 +623,66 @@ describe("revealSearchLine", () => {
     Range.prototype.getClientRects = originalClient;
     Range.prototype.getBoundingClientRect = originalBox;
   });
+
+  it("scrolls a visibility-hidden line without Highlight and still callouts display:none", () => {
+    const scrolled = vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    const restore = mockInsideViewport();
+    const hidden = docOf('<p style="visibility:hidden">无接口</p>');
+    revealSearchLine(hidden, window, "a.html", { line: 0, text: "无接口", ranges: [[0, 1]] });
+    expect(hidden.querySelector("p")!.style.visibility).toBe("visible");
+    expect(scrolled).toHaveBeenCalled();
+    expect(hidden.querySelector("style[data-mino-search-highlight]")).toBeNull();
+    restore();
+    const none = docOf('<p style="display:none">无接口</p>');
+    revealSearchLine(none, window, "a.html", { line: 0, text: "无接口", ranges: [] });
+    expect(none.querySelector("[data-mino-search-callout]")).not.toBeNull();
+  });
+
+  it("falls back to highlight when computed style throws", () => {
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    const highlights = installHighlight();
+    const real = window.getComputedStyle.bind(window);
+    let thrown = false;
+    vi.spyOn(window, "getComputedStyle").mockImplementation(((elt: Element) => {
+      if (!thrown) {
+        thrown = true;
+        throw new Error("computed");
+      }
+      return real(elt);
+    }) as typeof window.getComputedStyle);
+    // jsdom Range has no layout rect; without this, scroll throws and the outer catch returns null.
+    const originalRect = Range.prototype.getBoundingClientRect;
+    Range.prototype.getBoundingClientRect = () => box(0, 80, 40, 20);
+    const page = docOf("<p>回退</p>");
+    const cleanup = revealSearchLine(page, window, "a.html", { line: 0, text: "回退", ranges: [[0, 2]] });
+    expect(page.querySelector("[data-mino-search-callout]")).toBeNull();
+    expect(highlights.has("mino-search-line")).toBe(true);
+    expect(cleanup).not.toBeNull();
+    if (originalRect) Range.prototype.getBoundingClientRect = originalRect;
+    else Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
+  });
+
+  it("returns null when scrolling throws and leaves no callout", () => {
+    vi.spyOn(window, "getComputedStyle").mockImplementation(() => {
+      throw new Error("computed");
+    });
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {
+      throw new Error("scroll");
+    });
+    const page = docOf("<p>失败</p>");
+    expect(revealSearchLine(page, window, "a.html", { line: 0, text: "失败", ranges: [] })).toBeNull();
+    expect(page.querySelector("[data-mino-search-callout]")).toBeNull();
+    expect(page.querySelector("style[data-mino-search-highlight]")).toBeNull();
+  });
+
+  it("accepts a second cleanup call", () => {
+    vi.useFakeTimers();
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    installHighlight();
+    const page = docOf('<p style="display:none">两次</p>');
+    const cleanup = revealSearchLine(page, window, "a.html", { line: 0, text: "两次", ranges: [] });
+    cleanup?.();
+    expect(() => cleanup?.()).not.toThrow();
+    expect(page.querySelector("[data-mino-search-callout]")).toBeNull();
+  });
 });
