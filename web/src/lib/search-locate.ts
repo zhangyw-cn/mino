@@ -255,10 +255,17 @@ function isCalloutElement(el: Element, win: Window): boolean {
 
 type LineKind = "callout" | "reveal" | "visible";
 
+function axisClips(value: string): boolean {
+  return value === "hidden" || value === "clip";
+}
+
+function axisScrolls(value: string): boolean {
+  return value === "auto" || value === "scroll" || value === "overlay";
+}
+
 function clipsElement(style: CSSStyleDeclaration): boolean {
-  const axis = (value: string) => value === "hidden" || value === "clip";
   // jsdom leaves the overflow shorthand unexpanded, so overflowX/Y stay empty.
-  return axis(style.overflowX) || axis(style.overflowY) || axis(style.overflow)
+  return axisClips(style.overflowX) || axisClips(style.overflowY) || axisClips(style.overflow)
     || (!!style.clip && style.clip !== "auto")
     || (!!style.clipPath && style.clipPath !== "none");
 }
@@ -274,13 +281,16 @@ function clippedBy(el: Element, range: Range, win: Window): boolean {
   return Array.from(range.getClientRects()).every((rect) => !(rect.width > 0 && rect.height > 0 && positiveArea(rect, box)));
 }
 
-function revealReason(el: Element, range: Range, win: Window): "visibility" | "opacity" | "clip" | null {
+type RevealFix = "visibility" | "opacity" | "clip";
+
+function revealFixes(el: Element, range: Range, win: Window): RevealFix[] {
   const style = win.getComputedStyle(el);
-  if (style.visibility === "hidden") return "visibility";
-  if (style.visibility === "collapse" && el.getBoundingClientRect().height > 0) return "visibility";
-  if (opacityZero(style.opacity)) return "opacity";
-  if (clippedBy(el, range, win)) return "clip";
-  return null;
+  const fixes: RevealFix[] = [];
+  if (style.visibility === "hidden") fixes.push("visibility");
+  else if (style.visibility === "collapse" && el.getBoundingClientRect().height > 0) fixes.push("visibility");
+  if (opacityZero(style.opacity)) fixes.push("opacity");
+  if (clippedBy(el, range, win)) fixes.push("clip");
+  return fixes;
 }
 
 function classifyLine(range: Range, win: Window): LineKind {
@@ -289,7 +299,7 @@ function classifyLine(range: Range, win: Window): LineKind {
     if (isCalloutElement(el, win)) return "callout";
   }
   for (const el of list) {
-    if (revealReason(el, range, win)) return "reveal";
+    if (revealFixes(el, range, win).length > 0) return "reveal";
   }
   return "visible";
 }
@@ -384,19 +394,37 @@ function remember(patches: StylePatch[], el: HTMLElement, prop: string, value: s
   el.style.setProperty(prop, value);
 }
 
+function clippingAxes(style: CSSStyleDeclaration): { x: boolean; y: boolean } {
+  const x = style.overflowX;
+  const y = style.overflowY;
+  // jsdom often leaves both axes empty and stores hidden/clip on the shorthand.
+  if (x === "" && y === "" && axisClips(style.overflow)) return { x: true, y: true };
+  return { x: axisClips(x), y: axisClips(y) };
+}
+
+function relaxClip(patches: StylePatch[], el: HTMLElement, win: Window): void {
+  const style = win.getComputedStyle(el);
+  const axes = clippingAxes(style);
+  const keepScroll = axisScrolls(style.overflowX) || axisScrolls(style.overflowY);
+  if (axes.x && axes.y && !keepScroll) {
+    remember(patches, el, "overflow", "visible");
+  } else {
+    if (axes.x) remember(patches, el, "overflow-x", "visible");
+    if (axes.y) remember(patches, el, "overflow-y", "visible");
+  }
+  remember(patches, el, "clip", "auto");
+  remember(patches, el, "clip-path", "none");
+}
+
 function applyReveal(range: Range, win: Window): StylePatch[] {
   const patches: StylePatch[] = [];
   const HTMLElementCtor = (win as ElementRealmWindow).HTMLElement;
   for (const el of ancestorElements(range.startContainer)) {
     if (!(el instanceof HTMLElementCtor)) continue;
-    const reason = revealReason(el, range, win);
-    if (reason === "visibility") remember(patches, el, "visibility", "visible");
-    if (reason === "opacity") remember(patches, el, "opacity", "1");
-    if (reason === "clip") {
-      remember(patches, el, "overflow", "visible");
-      remember(patches, el, "clip", "auto");
-      remember(patches, el, "clip-path", "none");
-    }
+    const fixes = revealFixes(el, range, win);
+    if (fixes.includes("visibility")) remember(patches, el, "visibility", "visible");
+    if (fixes.includes("opacity")) remember(patches, el, "opacity", "1");
+    if (fixes.includes("clip")) relaxClip(patches, el, win);
   }
   return patches;
 }
