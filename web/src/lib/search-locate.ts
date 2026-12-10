@@ -255,11 +255,31 @@ function isCalloutElement(el: Element, win: Window): boolean {
 
 type LineKind = "callout" | "reveal" | "visible";
 
-function revealReason(el: Element, win: Window): "visibility" | "opacity" | null {
+function clipsElement(style: CSSStyleDeclaration): boolean {
+  const axis = (value: string) => value === "hidden" || value === "clip";
+  // jsdom leaves the overflow shorthand unexpanded, so overflowX/Y stay empty.
+  return axis(style.overflowX) || axis(style.overflowY) || axis(style.overflow)
+    || (!!style.clip && style.clip !== "auto")
+    || (!!style.clipPath && style.clipPath !== "none");
+}
+
+function hasLayoutBox(range: Range): boolean {
+  return Array.from(range.getClientRects()).some((rect) => rect.width > 0 || rect.height > 0);
+}
+
+function clippedBy(el: Element, range: Range, win: Window): boolean {
+  const style = win.getComputedStyle(el);
+  if (!clipsElement(style) || !hasLayoutBox(range)) return false;
+  const box = el.getBoundingClientRect();
+  return Array.from(range.getClientRects()).every((rect) => !(rect.width > 0 && rect.height > 0 && positiveArea(rect, box)));
+}
+
+function revealReason(el: Element, range: Range, win: Window): "visibility" | "opacity" | "clip" | null {
   const style = win.getComputedStyle(el);
   if (style.visibility === "hidden") return "visibility";
   if (style.visibility === "collapse" && el.getBoundingClientRect().height > 0) return "visibility";
   if (opacityZero(style.opacity)) return "opacity";
+  if (clippedBy(el, range, win)) return "clip";
   return null;
 }
 
@@ -269,7 +289,7 @@ function classifyLine(range: Range, win: Window): LineKind {
     if (isCalloutElement(el, win)) return "callout";
   }
   for (const el of list) {
-    if (revealReason(el, win)) return "reveal";
+    if (revealReason(el, range, win)) return "reveal";
   }
   return "visible";
 }
@@ -369,9 +389,14 @@ function applyReveal(range: Range, win: Window): StylePatch[] {
   const HTMLElementCtor = (win as ElementRealmWindow).HTMLElement;
   for (const el of ancestorElements(range.startContainer)) {
     if (!(el instanceof HTMLElementCtor)) continue;
-    const reason = revealReason(el, win);
+    const reason = revealReason(el, range, win);
     if (reason === "visibility") remember(patches, el, "visibility", "visible");
     if (reason === "opacity") remember(patches, el, "opacity", "1");
+    if (reason === "clip") {
+      remember(patches, el, "overflow", "visible");
+      remember(patches, el, "clip", "auto");
+      remember(patches, el, "clip-path", "none");
+    }
   }
   return patches;
 }
@@ -397,12 +422,47 @@ function intersectsViewport(range: Range, win: Window): boolean {
   return Array.from(range.getClientRects()).some((rect) => rect.width > 0 && rect.height > 0 && positiveArea(rect, view));
 }
 
+function importantVisibilityHides(el: Element, win: Window): boolean {
+  const HTMLElementCtor = (win as ElementRealmWindow).HTMLElement;
+  if (el instanceof HTMLElementCtor && el.style.getPropertyPriority("visibility") === "important") return false;
+  const sheets = el.ownerDocument?.styleSheets;
+  if (!sheets) return false;
+  let hides = false;
+  let shows = false;
+  for (const sheet of Array.from(sheets)) {
+    let rules: CSSRuleList;
+    try {
+      rules = sheet.cssRules;
+    } catch {
+      continue;
+    }
+    for (const rule of Array.from(rules)) {
+      const styleRule = rule as CSSStyleRule;
+      const style = styleRule.style;
+      const selector = styleRule.selectorText;
+      if (!style || !selector || style.getPropertyPriority("visibility") !== "important") continue;
+      const value = style.getPropertyValue("visibility");
+      if (value !== "hidden" && value !== "collapse" && value !== "visible") continue;
+      try {
+        if (!el.matches(selector)) continue;
+      } catch {
+        continue;
+      }
+      if (value === "visible") shows = true;
+      else hides = true;
+    }
+  }
+  return hides && !shows;
+}
+
 function stillObscured(range: Range, win: Window): boolean {
   for (const el of ancestorElements(range.startContainer)) {
     const style = win.getComputedStyle(el);
     if (style.visibility === "hidden" || style.visibility === "collapse") return true;
     if (opacityZero(style.opacity)) return true;
     if (style.display === "none") return true;
+    // jsdom lets a normal inline value replace an author !important rule.
+    if (importantVisibilityHides(el, win)) return true;
   }
   return !intersectsViewport(range, win);
 }

@@ -462,4 +462,61 @@ describe("revealSearchLine", () => {
     expect(page.querySelector("style[data-mino-search-highlight]")).not.toBeNull();
     restore();
   });
+
+  it("unclips a line that becomes visible and highlights it", () => {
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    const highlights = installHighlight();
+    const page = docOf('<div style="overflow:hidden"><p>裁切</p></div>');
+    const clipper = page.querySelector("div")!;
+    const inside = box(0, 80, 40, 20);
+    const outside = box(0, 400, 40, 20);
+    const originalClient = Range.prototype.getClientRects;
+    const originalBox = Range.prototype.getBoundingClientRect;
+    Range.prototype.getClientRects = (() => [clipper.style.overflow === "visible" ? inside : outside]) as typeof Range.prototype.getClientRects;
+    Range.prototype.getBoundingClientRect = () => (clipper.style.overflow === "visible" ? inside : outside);
+    vi.spyOn(clipper, "getBoundingClientRect").mockReturnValue(box(0, 0, 100, 40));
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 800 });
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 600 });
+    revealSearchLine(page, window, "a.html", { line: 0, text: "裁切", ranges: [[0, 2]] });
+    expect(clipper.style.overflow).toBe("visible");
+    expect(clipper.style.clip).toBe("auto");
+    expect(clipper.style.clipPath).toBe("none");
+    expect(highlights.has("mino-search-hit")).toBe(true);
+    expect(page.querySelector("[data-mino-search-callout]")).toBeNull();
+    Range.prototype.getClientRects = originalClient;
+    Range.prototype.getBoundingClientRect = originalBox;
+  });
+
+  it("uses a callout when the line stays outside the viewport", () => {
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    const highlights = installHighlight();
+    const page = docOf('<p style="visibility:hidden">远处</p>');
+    const away = box(-9000, 0, 20, 20);
+    const originalClient = Range.prototype.getClientRects;
+    const originalBox = Range.prototype.getBoundingClientRect;
+    Range.prototype.getClientRects = (() => [away]) as typeof Range.prototype.getClientRects;
+    Range.prototype.getBoundingClientRect = () => away;
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 800 });
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 600 });
+    revealSearchLine(page, window, "a.html", { line: 0, text: "远处", ranges: [[0, 2]] });
+    expect(page.querySelector("p")!.style.visibility).toBe("hidden");
+    expect(highlights.has("mino-search-line")).toBe(false);
+    expect(page.querySelector("[data-mino-search-callout]")?.textContent).toContain("远处");
+    Range.prototype.getClientRects = originalClient;
+    Range.prototype.getBoundingClientRect = originalBox;
+  });
+
+  it("uses a callout when visibility stays hidden after the inline write", () => {
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    const highlights = installHighlight();
+    const restore = mockInsideViewport();
+    const page = docOf("<p>压住</p>");
+    const style = page.createElement("style");
+    style.textContent = "p { visibility: hidden !important }";
+    page.head.appendChild(style);
+    revealSearchLine(page, window, "a.html", { line: 0, text: "压住", ranges: [[0, 1]] });
+    expect(highlights.has("mino-search-line")).toBe(false);
+    expect(page.querySelector("[data-mino-search-callout]")?.textContent).toContain("压住");
+    restore();
+  });
 });
