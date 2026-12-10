@@ -231,4 +231,124 @@ describe("revealSearchLine", () => {
     if (originalRect) Range.prototype.getBoundingClientRect = originalRect;
     else Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
   });
+
+  function installHighlight() {
+    const highlights = new Map<string, unknown>();
+    (window as Window & { Highlight: new (...ranges: Range[]) => unknown }).Highlight = class {
+      constructor(..._ranges: Range[]) {}
+    };
+    (window as Window & { CSS: { highlights: { set: (n: string, v: unknown) => void; delete: (n: string) => void } } }).CSS = {
+      highlights: {
+        set(name: string, value: unknown) { highlights.set(name, value); },
+        delete(name: string) { highlights.delete(name); },
+      },
+    };
+    return highlights;
+  }
+
+  it("shows a callout for display:none and does not change display", () => {
+    vi.useFakeTimers();
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    const highlights = installHighlight();
+    const page = docOf('<p style="display:none">隐藏句子</p>');
+    const cleanup = revealSearchLine(page, window, "a.html", {
+      line: 0, text: "隐藏句子", ranges: [[0, 2]],
+    });
+    const hidden = page.querySelector("p")!;
+    expect(hidden.style.display).toBe("none");
+    expect(highlights.has("mino-search-line")).toBe(false);
+    const callout = page.querySelector("[data-mino-search-callout]");
+    expect(callout?.textContent).toContain("此行在页面上不可见");
+    expect(callout?.textContent).toContain("隐藏句子");
+    expect(callout?.querySelector("[data-mino-search-callout-hit]")?.textContent).toBe("隐藏");
+    expect(callout?.getAttribute("style")).toContain("position:fixed");
+    expect(callout?.getAttribute("style")).toContain("pointer-events:none");
+    vi.advanceTimersByTime(1600);
+    expect(page.querySelector("[data-mino-search-callout]")).toBeNull();
+    cleanup?.();
+  });
+
+  it("shows a callout for hidden, a closed dialog, content-visibility, and a closed popover", () => {
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    installHighlight();
+    for (const html of [
+      "<p hidden>秘密</p>",
+      "<dialog><p>秘密</p></dialog>",
+      '<p style="content-visibility:hidden">秘密</p>',
+      "<div popover><p>秘密</p></div>",
+    ]) {
+      const page = docOf(html);
+      revealSearchLine(page, window, "a.html", { line: 0, text: "秘密", ranges: [[0, 2]] });
+      expect(page.querySelector("[data-mino-search-callout]")?.textContent).toContain("秘密");
+      expect(page.querySelector("dialog")?.open ?? false).toBe(false);
+      expect(page.querySelector("[hidden]")?.hasAttribute("hidden") ?? true).toBe(true);
+    }
+  });
+
+  it("prefers a callout when display:none and visibility:hidden are both set", () => {
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    installHighlight();
+    const page = docOf('<p hidden style="visibility:hidden">秘密</p>');
+    revealSearchLine(page, window, "a.html", { line: 0, text: "秘密", ranges: [[0, 2]] });
+    expect(page.querySelector("p")!.style.visibility).toBe("hidden");
+    expect(page.querySelector("[data-mino-search-callout]")).not.toBeNull();
+  });
+
+  it("renders callout text as text when the line contains markup", () => {
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    installHighlight();
+    const page = docOf('<p style="display:none">a &lt;b&gt; c</p>');
+    revealSearchLine(page, window, "a.html", {
+      line: 0, text: "a <b> c", ranges: [],
+    });
+    const callout = page.querySelector("[data-mino-search-callout]")!;
+    expect(callout.querySelector("b")).toBeNull();
+    expect(callout.querySelector("[data-mino-search-callout-hit]")).toBeNull();
+    expect(callout.textContent).toContain("a <b> c");
+  });
+
+  it("keeps the first of two overlapping callout ranges", () => {
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    installHighlight();
+    const page = docOf('<p style="display:none">abcdef</p>');
+    revealSearchLine(page, window, "a.html", {
+      line: 0, text: "abcdef", ranges: [[0, 3], [2, 5]],
+    });
+    const hits = page.querySelectorAll("[data-mino-search-callout-hit]");
+    expect(Array.from(hits, (hit) => hit.textContent)).toEqual(["abc"]);
+  });
+
+  it("scrolls a visible ancestor instead of the display:none node", () => {
+    const scrolled = vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    installHighlight();
+    const page = docOf('<section><p style="display:none">藏</p></section>');
+    const section = page.querySelector("section")!;
+    const rect = {
+      x: 0, y: 200, left: 0, top: 200, width: 100, height: 40, right: 100, bottom: 240,
+      toJSON() { return {}; },
+    } as DOMRect;
+    vi.spyOn(section, "getBoundingClientRect").mockReturnValue(rect);
+    const original = Range.prototype.getBoundingClientRect;
+    Range.prototype.getBoundingClientRect = () => rect;
+    revealSearchLine(page, window, "a.html", { line: 0, text: "藏", ranges: [] });
+    expect(scrolled).toHaveBeenCalledWith(0, 156);
+    Range.prototype.getBoundingClientRect = original;
+  });
+
+  it("shows a callout for hidden until-found", () => {
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    installHighlight();
+    const page = docOf('<p hidden="until-found">秘密</p>');
+    revealSearchLine(page, window, "a.html", { line: 0, text: "秘密", ranges: [[0, 2]] });
+    expect(page.querySelector("[data-mino-search-callout]")?.textContent).toContain("秘密");
+  });
+
+  it("shows a callout for visibility collapse with zero height", () => {
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    installHighlight();
+    const page = docOf('<table><tr style="visibility:collapse"><td>秘密</td></tr></table>');
+    revealSearchLine(page, window, "a.html", { line: 0, text: "秘密", ranges: [[0, 2]] });
+    expect(page.querySelector("[data-mino-search-callout]")?.textContent).toContain("秘密");
+    expect(page.querySelector("tr")!.style.visibility).toBe("collapse");
+  });
 });

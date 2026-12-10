@@ -216,7 +216,131 @@ type HighlightWindow = Window & {
 type ElementRealmWindow = Window & {
   HTMLElement: typeof HTMLElement;
   HTMLDetailsElement: typeof HTMLDetailsElement;
+  HTMLDialogElement: typeof HTMLDialogElement;
 };
+
+function ancestorElements(start: Node): Element[] {
+  const out: Element[] = [];
+  let node: Node | null = start.nodeType === Node.ELEMENT_NODE ? start : start.parentElement;
+  while (node && node.nodeType === Node.ELEMENT_NODE) {
+    out.push(node as Element);
+    const parent = node.parentNode;
+    if (!parent || parent.nodeType === Node.DOCUMENT_NODE || parent.nodeType === Node.DOCUMENT_FRAGMENT_NODE) break;
+    node = parent;
+  }
+  return out;
+}
+
+function opacityZero(value: string): boolean {
+  return value !== "" && Number(value) === 0;
+}
+
+function isCalloutElement(el: Element, win: Window): boolean {
+  const realm = win as ElementRealmWindow;
+  if (el instanceof realm.HTMLDialogElement && !el.open) return true;
+  if (el.hasAttribute("popover")) {
+    try {
+      if (!el.matches(":popover-open")) return true;
+    } catch {
+      return true;
+    }
+  }
+  if (el.hasAttribute("hidden")) return true;
+  const style = win.getComputedStyle(el);
+  if (style.display === "none") return true;
+  if (style.contentVisibility === "hidden") return true;
+  if (style.visibility === "collapse" && el.getBoundingClientRect().height === 0) return true;
+  return false;
+}
+
+function classifyLine(range: Range, win: Window): "callout" | "visible" {
+  for (const el of ancestorElements(range.startContainer)) {
+    if (isCalloutElement(el, win)) return "callout";
+  }
+  return "visible";
+}
+
+const CALLOUT_STYLE = [
+  "position:fixed",
+  "top:12px",
+  "left:16px",
+  "right:16px",
+  "z-index:2147483646",
+  "pointer-events:none",
+  "box-sizing:border-box",
+  "padding:10px 12px",
+  "background:var(--mino-bg-overlay, #151b23)",
+  "border:1px solid var(--mino-border, #3d444d)",
+  "border-radius:var(--mino-radius-control, 6px)",
+  "box-shadow:var(--mino-shadow-overlay, 0 8px 24px rgb(1 4 9 / 40%))",
+  "color:var(--mino-fg, #e6edf3)",
+  "font-size:var(--mino-text-prose, 16px)",
+  "line-height:var(--mino-leading-prose, 1.6)",
+].join(";");
+
+function usableRanges(text: string, ranges: [number, number][]): [number, number][] {
+  const sorted = ranges
+    .filter(([start, end]) => Number.isInteger(start) && Number.isInteger(end) && start >= 0 && end > start && end <= text.length)
+    .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const kept: [number, number][] = [];
+  let covered = 0;
+  for (const range of sorted) {
+    if (range[0] < covered) continue;
+    kept.push(range);
+    covered = range[1];
+  }
+  return kept;
+}
+
+function buildCallout(doc: Document, loc: LineLoc): HTMLElement {
+  const root = doc.createElement("div");
+  root.setAttribute("data-mino-search-callout", "");
+  root.setAttribute("style", CALLOUT_STYLE);
+  const kicker = doc.createElement("div");
+  kicker.setAttribute("data-mino-search-callout-kicker", "");
+  kicker.setAttribute("style", "margin:0 0 6px;font-size:var(--mino-text-caption, 11px);color:var(--mino-fg-muted, #9198a1)");
+  kicker.textContent = "此行在页面上不可见";
+  const line = doc.createElement("div");
+  line.setAttribute("data-mino-search-callout-line", "");
+  const strength = doc.documentElement.getAttribute("data-theme") === "light" ? 24 : 32;
+  line.setAttribute(
+    "style",
+    `border-radius:2px;background:color-mix(in srgb, var(--mino-accent, #4493f8) ${strength}%, transparent)`,
+  );
+  let cursor = 0;
+  for (const [start, end] of usableRanges(loc.text, loc.ranges)) {
+    if (start > cursor) line.appendChild(doc.createTextNode(loc.text.slice(cursor, start)));
+    const hit = doc.createElement("span");
+    hit.setAttribute("data-mino-search-callout-hit", "");
+    hit.setAttribute(
+      "style",
+      "border-radius:2px;padding:0 2px;background:var(--mino-accent, #4493f8);color:var(--mino-bg-canvas, #0d1117)",
+    );
+    hit.textContent = loc.text.slice(start, end);
+    line.appendChild(hit);
+    cursor = end;
+  }
+  if (cursor < loc.text.length) line.appendChild(doc.createTextNode(loc.text.slice(cursor)));
+  root.append(kicker, line);
+  return root;
+}
+
+function calloutAnchor(range: Range, win: Window): HTMLElement | null {
+  const HTMLElementCtor = (win as ElementRealmWindow).HTMLElement;
+  for (const el of ancestorElements(range.startContainer)) {
+    if (!(el instanceof HTMLElementCtor)) continue;
+    const tag = el.tagName;
+    if (tag === "HTML" || tag === "BODY") continue;
+    const box = el.getBoundingClientRect();
+    if (!(box.width > 0 && box.height > 0)) continue;
+    const style = win.getComputedStyle(el);
+    if (style.display === "none") continue;
+    if (style.visibility === "hidden" || style.visibility === "collapse") continue;
+    if (opacityZero(style.opacity)) continue;
+    return el;
+  }
+  return null;
+}
 
 function isScrollable(el: HTMLElement, win: Window): boolean {
   const overflowY = win.getComputedStyle(el).overflowY;
@@ -279,12 +403,40 @@ export function revealSearchLine(
 ): (() => void) | null {
   const located = locateSearchLine(doc, path, loc);
   if (!located) return null;
-  openDetails(located.line, win);
-  scrollRangeIntoView(located.line, win);
-  applySearchHighlight(doc, win, located);
-  const timer = win.setTimeout(() => clearSearchHighlight(doc, win), SEARCH_HIGHLIGHT_MS);
-  return () => {
-    win.clearTimeout(timer);
+  let timer: ReturnType<Window["setTimeout"]> | null = null;
+  const cleanup = () => {
+    if (timer !== null) {
+      win.clearTimeout(timer);
+      timer = null;
+    }
     clearSearchHighlight(doc, win);
+    doc.querySelector("[data-mino-search-callout]")?.remove();
   };
+  try {
+    openDetails(located.line, win);
+    let kind: "callout" | "visible" = "visible";
+    try {
+      kind = classifyLine(located.line, win);
+    } catch {
+      kind = "visible";
+    }
+    if (kind === "callout") {
+      const anchor = calloutAnchor(located.line, win);
+      if (anchor) {
+        const anchorRange = doc.createRange();
+        anchorRange.selectNode(anchor);
+        scrollRangeIntoView(anchorRange, win);
+      }
+      doc.documentElement.appendChild(buildCallout(doc, loc));
+      timer = win.setTimeout(cleanup, SEARCH_HIGHLIGHT_MS);
+      return cleanup;
+    }
+    scrollRangeIntoView(located.line, win);
+    applySearchHighlight(doc, win, located);
+    timer = win.setTimeout(cleanup, SEARCH_HIGHLIGHT_MS);
+    return cleanup;
+  } catch {
+    cleanup();
+    return null;
+  }
 }

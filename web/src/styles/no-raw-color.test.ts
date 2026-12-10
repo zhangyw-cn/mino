@@ -33,6 +33,14 @@ describe("raw colors", () => {
         // Highlight fallback for iframes that do not have the token variable.
         text = text.replaceAll("var(--mino-accent, #4493f8)", "var(--mino-accent)");
         text = text.replaceAll("var(--mino-bg-canvas, #0d1117)", "var(--mino-bg-canvas)");
+        text = text.replaceAll("var(--mino-bg-overlay, #151b23)", "var(--mino-bg-overlay)");
+        text = text.replaceAll("var(--mino-border, #3d444d)", "var(--mino-border)");
+        text = text.replaceAll("var(--mino-fg, #e6edf3)", "var(--mino-fg)");
+        text = text.replaceAll("var(--mino-fg-muted, #9198a1)", "var(--mino-fg-muted)");
+        text = text.replaceAll(
+          "var(--mino-shadow-overlay, 0 8px 24px rgb(1 4 9 / 40%))",
+          "var(--mino-shadow-overlay)",
+        );
       }
       if (literal.test(text)) offenders.push(relative(srcRoot, path));
     }
