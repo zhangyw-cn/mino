@@ -9,6 +9,8 @@ import {
 import { previewWidthMessage } from "../lib/preview-width";
 import { MarkdownViewer } from "./MarkdownViewer";
 
+type PreviewSourceWindow = Window & { previewSource?: { path: string; html: string } };
+
 const viewportApi = vi.hoisted(() => ({
   observeMermaidFences: vi.fn(() => () => {}),
 }));
@@ -158,6 +160,10 @@ describe("MarkdownViewer", () => {
     expect(link?.getAttribute("target")).toBe("_blank");
     expect(link?.getAttribute("rel")).toBe("noopener noreferrer");
     expect(window.scrollTo).toHaveBeenCalledWith(0, 0);
+    expect((window as PreviewSourceWindow).previewSource).toEqual({
+      path: "docs/a.md",
+      html,
+    });
 
     const first = frames.splice(0, frames.length);
     for (const cb of first) cb(0);
@@ -323,6 +329,10 @@ describe("MarkdownViewer", () => {
       expect(view.container.querySelector("#toc-nav")?.textContent).toContain("New Title");
     });
     expect(readyCount()).toBe(readyBefore + 1);
+    const source = (window as PreviewSourceWindow).previewSource;
+    expect(source?.path).toBe("docs/a.md");
+    expect(source?.html).toContain("NEW BODY");
+    expect(source?.html).toContain("language-mermaid");
     expect((window.scrollTo as ReturnType<typeof vi.fn>).mock.calls.length).toBe(scrolls);
   });
 

@@ -64,6 +64,13 @@ function mountStaging(content: HTMLElement): HTMLDivElement {
   return staging;
 }
 
+function rememberPreviewSource(path: string, html: string): void {
+  (window as Window & { previewSource?: { path: string; html: string } }).previewSource = {
+    path,
+    html,
+  };
+}
+
 export function MarkdownViewer({ initialPath }: { initialPath: string }) {
   const [currentPath, setCurrentPath] = useState(initialPath);
   const [contentVersion, setContentVersion] = useState(0);
@@ -142,6 +149,7 @@ export function MarkdownViewer({ initialPath }: { initialPath: string }) {
       if (!content || gen !== requestGen.current) return;
       closeMermaidFullscreen();
       content.innerHTML = clean;
+      rememberPreviewSource(rel, clean);
       markExternalLinks(content);
       const headings = Array.from(content.querySelectorAll("h1, h2, h3")) as HTMLElement[];
       setTocItems(ensureHeadingIds(headings));
@@ -183,6 +191,7 @@ export function MarkdownViewer({ initialPath }: { initialPath: string }) {
         closeMermaidFullscreen();
         stopEnhance();
         live.replaceChildren(...Array.from(staging.childNodes));
+        rememberPreviewSource(rel, clean);
         const headings = Array.from(live.querySelectorAll("h1, h2, h3")) as HTMLElement[];
         setTocItems(ensureHeadingIds(headings));
         setError(null);
