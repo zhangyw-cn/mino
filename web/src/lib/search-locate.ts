@@ -764,14 +764,25 @@ type StickSlot =
   | { kind: "mermaid"; n: number }
   | { kind: "math"; selector: ".math-display" | ".math-inline"; n: number };
 
-function stickSlot(origin: Element | null): StickSlot | null {
-  if (!origin) return null;
-  const pre = origin.closest("pre");
+function mathInLine(range: Range, origin: Element | null): Element | null {
+  const direct = origin?.closest(".math-inline, .math-display") ?? null;
+  if (direct) return direct;
+  const root = range.commonAncestorContainer;
+  const scope = root.nodeType === Node.ELEMENT_NODE ? (root as Element) : root.parentElement;
+  if (!scope) return null;
+  for (const el of scope.querySelectorAll(".math-inline, .math-display")) {
+    if (range.intersectsNode(el)) return el;
+  }
+  return null;
+}
+
+function stickSlot(range: Range, origin: Element | null): StickSlot | null {
+  const pre = origin?.closest("pre") ?? null;
   if (pre?.querySelector("code.language-mermaid")) {
     const n = blockIndex(mermaidBlocks(pre.ownerDocument), pre);
     return n < 0 ? null : { kind: "mermaid", n };
   }
-  const math = origin.closest(".math-inline, .math-display");
+  const math = mathInLine(range, origin);
   if (!math) return null;
   const selector = math.classList.contains("math-display") ? ".math-display" : ".math-inline";
   const n = [...math.ownerDocument.querySelectorAll(selector)].indexOf(math);
@@ -801,7 +812,7 @@ function installStick(
   if (typeof Ctor !== "function") return () => {};
   const start = range.startContainer;
   const origin = start.nodeType === Node.ELEMENT_NODE ? (start as Element) : start.parentElement;
-  const slot = stickSlot(origin);
+  const slot = stickSlot(range, origin);
   let stopped = false;
   const stop = () => {
     if (stopped) return;
@@ -817,6 +828,15 @@ function installStick(
         const block = replacedBlock(doc, slot);
         if (block) onReplaced(block);
         return;
+      }
+      // 公式原地渲染，元素还连着。序号上出现 .katex 或 render-error 就改出提示条，不能先被 enhanceSettled 卸掉。
+      if (slot?.kind === "math") {
+        const block = replacedBlock(doc, slot);
+        if (block) {
+          stop();
+          onReplaced(block);
+          return;
+        }
       }
       if (range.getBoundingClientRect().top !== SEARCH_SCROLL_MARGIN) {
         scrollRangeIntoView(range, win);

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { renderMathElement } from "../md/enhance-prose";
 import { locateSearchLine, revealSearchLine, visibleLines } from "./search-locate";
 
 function documentImpl(doc: Document): { _defaultView: Window | null } | null {
@@ -1028,6 +1029,51 @@ describe("revealSearchLine", () => {
     expect(page.querySelector("[data-mino-search-callout]")).not.toBeNull();
     vi.advanceTimersByTime(1);
     expect(page.querySelector("[data-mino-search-callout]")).toBeNull();
+    if (original) Range.prototype.getBoundingClientRect = original;
+    else Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
+  });
+
+  it("switches to a callout when a stuck display formula is rendered in place", () => {
+    installResize();
+    vi.useFakeTimers();
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    const highlights = installHighlight();
+    const page = docOf('<pre><code>src</code></pre><div class="math-display">E = mc^2</div>');
+    const math = page.querySelector(".math-display");
+    const original = Range.prototype.getBoundingClientRect;
+    Range.prototype.getBoundingClientRect = () => boxAt(80);
+    revealSearchLine(page, window, "a.html", { line: 1, text: "E = mc^2", ranges: [] });
+    expect(highlights.has("mino-search-line")).toBe(true);
+    expect(math?.isConnected).toBe(true);
+    renderMathElement(math as HTMLElement);
+    expect(math?.querySelector(".katex")).not.toBeNull();
+    expect(math?.isConnected).toBe(true);
+    FakeResize.last?.fire();
+    expect(FakeResize.last?.disconnected).toBe(true);
+    expect(highlights.has("mino-search-line")).toBe(false);
+    expect(page.querySelector("[data-mino-search-callout]")).not.toBeNull();
+    if (original) Range.prototype.getBoundingClientRect = original;
+    else Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
+  });
+
+  it("switches to a callout when a stuck inline formula fails in place", () => {
+    installResize();
+    vi.useFakeTimers();
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    const highlights = installHighlight();
+    const page = docOf('<pre><code>src</code></pre><p>前 <span class="math-inline">E = mc^2</span> 后</p>');
+    const formula = page.querySelector(".math-inline")!;
+    const original = Range.prototype.getBoundingClientRect;
+    Range.prototype.getBoundingClientRect = () => boxAt(80);
+    revealSearchLine(page, window, "a.html", { line: 1, text: "前 E = mc^2 后", ranges: [] });
+    expect(highlights.has("mino-search-line")).toBe(true);
+    formula.classList.add("render-error");
+    formula.textContent = "Math render failed";
+    FakeResize.last?.fire();
+    expect(FakeResize.last?.disconnected).toBe(true);
+    expect(highlights.has("mino-search-line")).toBe(false);
+    expect(page.querySelector("[data-mino-search-callout]")).not.toBeNull();
+    expect(formula.isConnected).toBe(true);
     if (original) Range.prototype.getBoundingClientRect = original;
     else Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
   });
