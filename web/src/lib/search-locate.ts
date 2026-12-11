@@ -518,12 +518,26 @@ function openedClipStillHides(el: HTMLElement, range: Range, win: Window): boole
   return axes.x || axes.y || style.clip !== "auto" || style.clipPath !== "none";
 }
 
-function restorePatches(patches: StylePatch[]): void {
-  for (const patch of patches) {
-    if (!patch.element.isConnected) continue;
-    if (patch.previous) patch.element.style.setProperty(patch.prop, patch.previous);
-    else patch.element.style.removeProperty(patch.prop);
+function restorePatches(patches: StylePatch[], hold?: (patch: StylePatch) => boolean): void {
+  for (let i = patches.length - 1; i >= 0; i--) {
+    const patch = patches[i];
+    if (hold?.(patch)) continue;
+    if (patch.element.isConnected) {
+      if (patch.previous) patch.element.style.setProperty(patch.prop, patch.previous);
+      else patch.element.style.removeProperty(patch.prop);
+    }
+    patches.splice(i, 1);
   }
+}
+
+function patchClampsScroll(patch: StylePatch, scrolls: ScrollPatch[]): boolean {
+  if (patch.prop !== "overflow" && patch.prop !== "overflow-x" && patch.prop !== "overflow-y") return false;
+  if (patch.previous !== "hidden" && patch.previous !== "clip" && patch.previous !== "") return false;
+  const saved = scrolls.find((item) => item.element === patch.element);
+  if (!saved) return false;
+  if (patch.prop === "overflow-y") return patch.element.scrollTop !== saved.top;
+  if (patch.prop === "overflow-x") return patch.element.scrollLeft !== saved.left;
+  return patch.element.scrollLeft !== saved.left || patch.element.scrollTop !== saved.top;
 }
 
 function positiveArea(a: DOMRect, b: DOMRect): boolean {
@@ -707,15 +721,21 @@ export function revealSearchLine(
       win.clearTimeout(timer);
       timer = null;
     }
+    const hold = (patch: StylePatch) => retainScroll && patchClampsScroll(patch, scrolls);
     if (!retainScroll) restoreScrolls(scrolls);
-    scrolls.length = 0;
-    restorePatches(patches);
-    patches.length = 0;
+    restorePatches(patches, hold);
+    if (!patches.some((patch) => hold(patch))) {
+      scrolls.length = 0;
+    }
     clearSearchHighlight(doc, win);
     doc.querySelector("[data-mino-search-callout]")?.remove();
   };
   const cleanup = () => {
+    retainScroll = false;
     dismiss();
+    restoreScrolls(scrolls);
+    scrolls.length = 0;
+    restorePatches(patches);
     releaseStick();
     releaseStick = () => {};
   };

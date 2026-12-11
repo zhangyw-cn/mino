@@ -1013,4 +1013,36 @@ describe("revealSearchLine", () => {
     if (original) Range.prototype.getBoundingClientRect = original;
     else Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
   });
+
+  it("keeps a horizontal overflow override until the next cleanup when restoring would clamp", () => {
+    vi.useFakeTimers();
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    installHighlight();
+    const restore = mockInsideViewport();
+    const page = docOf('<div style="overflow-x:hidden;overflow-y:scroll"><p>横裁</p></div>');
+    const boxEl = page.querySelector("div")!;
+    stubPairedOverflow(boxEl);
+    Object.defineProperty(boxEl, "scrollWidth", { configurable: true, value: 400 });
+    Object.defineProperty(boxEl, "clientWidth", { configurable: true, value: 100 });
+    const originalClient = Range.prototype.getClientRects;
+    const originalBox = Range.prototype.getBoundingClientRect;
+    const outside = box(200, 30, 40, 20);
+    const inside = box(8, 30, 40, 20);
+    const current = () => (boxEl.scrollLeft === 0 ? outside : inside);
+    Range.prototype.getClientRects = (() => [current()]) as unknown as typeof Range.prototype.getClientRects;
+    Range.prototype.getBoundingClientRect = () => current();
+    boxEl.getBoundingClientRect = () => box(0, 0, 100, 80);
+    const cleanup = revealSearchLine(page, window, "a.html", { line: 0, text: "横裁", ranges: [[0, 2]] });
+    expect(boxEl.style.getPropertyValue("overflow-x")).toBe("visible");
+    expect(boxEl.scrollLeft).toBe(156);
+    vi.advanceTimersByTime(1600);
+    expect(boxEl.style.getPropertyValue("overflow-x")).toBe("visible");
+    expect(boxEl.scrollLeft).toBe(156);
+    cleanup?.();
+    expect(boxEl.style.getPropertyValue("overflow-x")).toBe("hidden");
+    expect(boxEl.scrollLeft).toBe(0);
+    Range.prototype.getClientRects = originalClient;
+    Range.prototype.getBoundingClientRect = originalBox;
+    restore();
+  });
 });
