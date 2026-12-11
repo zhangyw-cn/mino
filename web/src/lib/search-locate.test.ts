@@ -185,7 +185,12 @@ describe("revealSearchLine", () => {
     document.body.replaceChildren();
     delete (window as Window & { Highlight?: unknown }).Highlight;
     delete (window as Window & { CSS?: unknown }).CSS;
+    delete (window as Window & { previewSource?: unknown }).previewSource;
   });
+
+  function setPreviewSource(path: string, html: string) {
+    (window as Window & { previewSource?: { path: string; html: string } }).previewSource = { path, html };
+  }
 
   it("scrolls a nested scroller by the 44px margin without Highlight", () => {
     const page = docOf("<p>hello world</p>");
@@ -286,8 +291,9 @@ describe("revealSearchLine", () => {
 
   function installHighlight() {
     const highlights = new Map<string, unknown>();
-    (window as Window & { Highlight: new (...ranges: Range[]) => unknown }).Highlight = class {
-      constructor(..._ranges: Range[]) {}
+    (window as unknown as Window & { Highlight: new (...ranges: Range[]) => { ranges: Range[] } }).Highlight = class {
+      ranges: Range[];
+      constructor(...ranges: Range[]) { this.ranges = ranges; }
     };
     (window as Window & { CSS: { highlights: { set: (n: string, v: unknown) => void; delete: (n: string) => void } } }).CSS = {
       highlights: {
@@ -1044,5 +1050,138 @@ describe("revealSearchLine", () => {
     Range.prototype.getClientRects = originalClient;
     Range.prototype.getBoundingClientRect = originalBox;
     restore();
+  });
+
+  it("highlights the prose line after a mermaid fence was replaced", () => {
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    const highlights = installHighlight();
+    const original = Range.prototype.getBoundingClientRect;
+    Range.prototype.getBoundingClientRect = () => boxAt(80);
+    const source = '<pre><code class="language-mermaid">A\nB</code></pre><p>图后的句子</p><p>图后的句子</p>';
+    setPreviewSource("docs/a.md", source);
+    const page = docOf(
+      '<main id="content"><figure class="mermaid-block"><pre class="mermaid-source"><code>A\nB</code></pre></figure><p>图后的句子</p><p>图后的句子</p></main>',
+    );
+    const cleanup = revealSearchLine(page, window, "docs/a.md", {
+      line: 3, text: "图后的句子", ranges: [[0, 2]],
+    });
+    expect(cleanup).not.toBeNull();
+    expect(highlights.has("mino-search-line")).toBe(true);
+    const hit = highlights.get("mino-search-hit") as { ranges: Range[] };
+    expect(hit.ranges[0].toString()).toBe("图后");
+    expect(page.querySelectorAll("p")[1].textContent).toContain("图后");
+    const lineRange = (highlights.get("mino-search-line") as { ranges: Range[] }).ranges[0];
+    expect(lineRange.startContainer.parentElement).toBe(page.querySelectorAll("p")[1]);
+    if (original) Range.prototype.getBoundingClientRect = original;
+    else Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
+  });
+
+  it("callouts a rendered math block and does not highlight it", () => {
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    const highlights = installHighlight();
+    const original = Range.prototype.getBoundingClientRect;
+    Range.prototype.getBoundingClientRect = () => boxAt(10);
+    setPreviewSource("docs/a.md", '<div class="math-display">E = mc^2</div>');
+    const page = docOf('<main id="content"><div class="math-display"><span class="katex">E</span></div></main>');
+    revealSearchLine(page, window, "docs/a.md", { line: 0, text: "E = mc^2", ranges: [] });
+    expect(highlights.has("mino-search-line")).toBe(false);
+    expect(page.querySelector("[data-mino-search-callout]")?.textContent).toContain("此行在页面上不可见");
+    expect(page.querySelector("[data-mino-search-callout]")?.textContent).toContain("E = mc^2");
+    if (original) Range.prototype.getBoundingClientRect = original;
+    else Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
+  });
+
+  it("callouts a prose line whose inline math was rewritten", () => {
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    const highlights = installHighlight();
+    const original = Range.prototype.getBoundingClientRect;
+    Range.prototype.getBoundingClientRect = () => boxAt(10);
+    setPreviewSource("docs/a.md", '<p>能量 <span class="math-inline">E = mc^2</span> 还在</p>');
+    const page = docOf('<main id="content"><p>能量 <span class="math-inline"><span class="katex">E</span></span> 还在</p></main>');
+    revealSearchLine(page, window, "docs/a.md", {
+      line: 0, text: "能量 E = mc^2 还在", ranges: [],
+    });
+    expect(highlights.has("mino-search-line")).toBe(false);
+    expect(page.querySelector("[data-mino-search-callout]")).not.toBeNull();
+    if (original) Range.prototype.getBoundingClientRect = original;
+    else Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
+  });
+
+  it("returns null when previewSource is for another path", () => {
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    installHighlight();
+    setPreviewSource("docs/other.md", "<p>图后的句子</p>");
+    const page = docOf('<main id="content"><figure class="mermaid-block"></figure><p>别的</p></main>');
+    expect(revealSearchLine(page, window, "docs/a.md", {
+      line: 0, text: "图后的句子", ranges: [],
+    })).toBeNull();
+    expect(page.querySelector("[data-mino-search-callout]")).toBeNull();
+  });
+
+  it("returns null when the stashed line text differs", () => {
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    installHighlight();
+    setPreviewSource("docs/a.md", "<p>别的句子</p>");
+    const page = docOf('<main id="content"><p>别的句子</p></main>');
+    expect(revealSearchLine(page, window, "docs/a.md", {
+      line: 0, text: "图后的句子", ranges: [],
+    })).toBeNull();
+  });
+
+  it("highlights a mermaid source line that is still a pre", () => {
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    const highlights = installHighlight();
+    const original = Range.prototype.getBoundingClientRect;
+    Range.prototype.getBoundingClientRect = () => boxAt(30);
+    setPreviewSource("docs/a.md", '<pre><code class="language-mermaid">alpha\nbeta</code></pre>');
+    const page = docOf('<main id="content"><pre><code class="language-mermaid">alpha\nbeta</code></pre></main>');
+    revealSearchLine(page, window, "docs/a.md", { line: 1, text: "beta", ranges: [[0, 4]] });
+    expect(highlights.has("mino-search-hit")).toBe(true);
+    const hit = highlights.get("mino-search-hit") as { ranges: Range[] };
+    expect(hit.ranges[0].toString()).toBe("beta");
+    if (original) Range.prototype.getBoundingClientRect = original;
+    else Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
+  });
+
+  it("callouts when the mermaid fence is already a figure", () => {
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    const highlights = installHighlight();
+    const original = Range.prototype.getBoundingClientRect;
+    Range.prototype.getBoundingClientRect = () => boxAt(10);
+    setPreviewSource("docs/a.md", '<pre><code class="language-mermaid">alpha\nbeta</code></pre>');
+    const page = docOf(
+      '<main id="content"><figure class="mermaid-block"><pre class="mermaid-source"><code>alpha\nbeta</code></pre></figure></main>',
+    );
+    revealSearchLine(page, window, "docs/a.md", { line: 1, text: "beta", ranges: [] });
+    expect(highlights.has("mino-search-line")).toBe(false);
+    expect(page.querySelector("[data-mino-search-callout]")).not.toBeNull();
+    if (original) Range.prototype.getBoundingClientRect = original;
+    else Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
+  });
+
+  it("callouts when the mapped mermaid block is gone and does not scroll", () => {
+    const scrollBy = vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    installHighlight();
+    setPreviewSource("docs/a.md", '<pre><code class="language-mermaid">alpha\nbeta</code></pre>');
+    const page = docOf('<main id="content"><p>别的</p></main>');
+    revealSearchLine(page, window, "docs/a.md", { line: 1, text: "beta", ranges: [] });
+    expect(page.querySelector("[data-mino-search-callout]")?.textContent).toContain("beta");
+    expect(scrollBy).not.toHaveBeenCalled();
+  });
+
+  it("returns null when reading previewSource throws", () => {
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    installHighlight();
+    Object.defineProperty(window, "previewSource", {
+      configurable: true,
+      get() {
+        throw new Error("blocked");
+      },
+    });
+    const page = docOf('<main id="content"><p>别的</p></main>');
+    expect(revealSearchLine(page, window, "docs/a.md", {
+      line: 0, text: "图后的句子", ranges: [],
+    })).toBeNull();
+    expect(page.querySelector("[data-mino-search-callout]")).toBeNull();
   });
 });

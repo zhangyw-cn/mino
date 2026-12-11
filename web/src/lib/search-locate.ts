@@ -87,7 +87,11 @@ class LineWalker {
   private pre = 0;
   private index = 0;
 
-  constructor(private readonly target: number | null = null) {}
+  constructor(
+    private readonly target: number | null = null,
+    private readonly skip?: (el: Element) => boolean,
+    private readonly onLine?: (units: Unit[], index: number) => void,
+  ) {}
 
   walk(node: Node): void {
     if (this.target !== null && this.captured) return;
@@ -102,6 +106,10 @@ class LineWalker {
     const el = node as Element;
     const name = el.tagName.toLowerCase();
     if (SKIP.has(name)) return;
+    if (this.skip?.(el)) {
+      if (BREAK.has(name)) this.flush();
+      return;
+    }
     const brk = BREAK.has(name);
     if (name === "pre") this.pre++;
     if (brk) this.flush();
@@ -143,6 +151,7 @@ class LineWalker {
     this.raw = [];
     if (!built) return;
     this.lines.push(built.text);
+    this.onLine?.(built.units, this.index);
     if (this.target !== null && this.index === this.target && !this.captured) {
       this.captured = built;
     }
@@ -173,21 +182,127 @@ function rootsFor(doc: Document, path: string): Node[] | null {
   return [doc.documentElement];
 }
 
+function hitRanges(units: Unit[], ranges: [number, number][]): Range[] {
+  const hits: Range[] = [];
+  for (const [start, end] of ranges) {
+    if (!Number.isInteger(start) || !Number.isInteger(end)) continue;
+    if (start < 0 || end > units.length || end <= start) continue;
+    hits.push(unitRange(units, start, end));
+  }
+  return hits;
+}
+
 export function locateSearchLine(doc: Document, path: string, loc: LineLoc): LocatedLine | null {
   const roots = rootsFor(doc, path);
   if (!roots) return null;
-  const walker = new LineWalker(loc.line);
+  const found = runWalker(roots, loc.line).captured;
+  if (!found || found.text !== loc.text) return null;
+  return locatedFrom(found.units, loc);
+}
+
+type Place =
+  | { kind: "prose"; index: number }
+  | { kind: "inline-math"; index: number }
+  | { kind: "mermaid" | "math"; n: number; k: number };
+
+function readPreviewSource(win: Window, path: string): string | null {
+  try {
+    const value = (win as Window & { previewSource?: { path?: unknown; html?: unknown } }).previewSource;
+    if (!value || value.path !== path || typeof value.html !== "string") return null;
+    return value.html;
+  } catch {
+    return null;
+  }
+}
+
+function sourceRoots(html: string): { doc: Document; roots: Node[] } {
+  const doc = new DOMParser().parseFromString(`<body>${html}</body>`, "text/html");
+  return { doc, roots: Array.from(doc.body.childNodes) };
+}
+
+function skipReplacedBlock(el: Element): boolean {
+  if (el.classList.contains("math-inline") || el.classList.contains("math-display")) return true;
+  if (el.classList.contains("mermaid-block")) return true;
+  return el.tagName === "PRE" && !!el.querySelector("code.language-mermaid");
+}
+
+function runWalker(
+  roots: Node[],
+  target: number | null,
+  skip?: (el: Element) => boolean,
+  onLine?: (units: Unit[], index: number) => void,
+) {
+  const walker = new LineWalker(target, skip, onLine);
   roots.forEach((node) => walker.walk(node));
   walker.finish();
-  const found = walker.captured;
-  if (!found || found.text !== loc.text) return null;
-  const hits: Range[] = [];
-  for (const [start, end] of loc.ranges) {
-    if (!Number.isInteger(start) || !Number.isInteger(end)) continue;
-    if (start < 0 || end > found.units.length || end <= start) continue;
-    hits.push(unitRange(found.units, start, end));
+  return walker;
+}
+
+function lineHolding(units: Unit[], node: Node): boolean {
+  return units.some((unit) => unit.startNode === node);
+}
+
+function placeLine(html: string, loc: LineLoc): Place | null {
+  const { doc, roots } = sourceRoots(html);
+  const found = runWalker(roots, loc.line);
+  if (!found.captured || found.captured.text !== loc.text) return null;
+  const start = found.captured.units[0].startNode;
+  const mathStart = found.captured.units.find((unit) =>
+    unit.startNode.parentElement?.closest(".math-inline, .math-display"),
+  )?.startNode ?? start;
+  const host = mathStart.parentElement;
+  const math = host?.closest(".math-inline, .math-display") ?? null;
+  if (math?.classList.contains("math-inline")) {
+    // start 在被跳过的 span 里，留下来的行对不上这个文字节点。
+    // 用包住该公式的父元素：留下来的行里有字落在这个父元素中，就是这一行。
+    const block = math.parentElement;
+    let index = -1;
+    runWalker(roots, null, skipReplacedBlock, (units, i) => {
+      if (block && units.some((unit) => block.contains(unit.startNode))) index = i;
+    });
+    return index < 0 ? null : { kind: "inline-math", index };
   }
-  return { line: unitRange(found.units, 0, found.units.length), hits };
+  if (math?.classList.contains("math-display")) {
+    const blocks = [...doc.querySelectorAll(".math-display")];
+    const n = blocks.indexOf(math);
+    let k = -1;
+    runWalker([math], null, undefined, (units, i) => {
+      if (lineHolding(units, start)) k = i;
+    });
+    return n < 0 || k < 0 ? null : { kind: "math", n, k };
+  }
+  const pre = host?.closest("pre") ?? null;
+  if (pre?.querySelector("code.language-mermaid")) {
+    const blocks = [...doc.querySelectorAll("pre")].filter((el) => el.querySelector("code.language-mermaid"));
+    const n = blocks.indexOf(pre);
+    let k = -1;
+    runWalker([pre], null, undefined, (units, i) => {
+      if (lineHolding(units, start)) k = i;
+    });
+    return n < 0 || k < 0 ? null : { kind: "mermaid", n, k };
+  }
+  let index = -1;
+  runWalker(roots, null, skipReplacedBlock, (units, i) => {
+    if (lineHolding(units, start)) index = i;
+  });
+  return index < 0 ? null : { kind: "prose", index };
+}
+
+function mermaidBlocks(root: ParentNode): Element[] {
+  const blocks: Element[] = [];
+  root.querySelectorAll("pre, figure.mermaid-block").forEach((el) => {
+    if (el.closest("figure.mermaid-block") && el.tagName === "PRE") return;
+    if (el.classList.contains("mermaid-block")) blocks.push(el);
+    else if (el.querySelector("code.language-mermaid")) blocks.push(el);
+  });
+  return blocks;
+}
+
+function locatedFrom(units: Unit[], loc: LineLoc): LocatedLine {
+  return {
+    line: unitRange(units, 0, units.length),
+    hits: hitRanges(units, loc.ranges),
+  };
 }
 
 export const SEARCH_SCROLL_MARGIN = 44;
@@ -709,8 +824,6 @@ export function revealSearchLine(
   path: string,
   loc: LineLoc,
 ): (() => void) | null {
-  const located = locateSearchLine(doc, path, loc);
-  if (!located) return null;
   const patches: StylePatch[] = [];
   const scrolls: ScrollPatch[] = [];
   let retainScroll = false;
@@ -739,6 +852,65 @@ export function revealSearchLine(
     releaseStick();
     releaseStick = () => {};
   };
+  function resolveLocated(): LocatedLine | { callout: Element | null } | null {
+    const direct = locateSearchLine(doc, path, loc);
+    if (direct) {
+      // 换成图之后 pre.mermaid-source 仍带着原文，严格定位会对上第 k 行。
+      // 这一行不高亮，改出提示条，并且不再读 previewSource。
+      const node = direct.line.startContainer;
+      const el = node.nodeType === Node.ELEMENT_NODE ? (node as Element) : node.parentElement;
+      const figure = el?.closest("pre.mermaid-source")?.closest("figure.mermaid-block") ?? null;
+      if (figure) return { callout: figure };
+      return direct;
+    }
+    const html = readPreviewSource(win, path);
+    if (html === null) return null;
+    const place = placeLine(html, loc);
+    if (!place) return null;
+    const roots = rootsFor(doc, path);
+    if (!roots) return null;
+    if (place.kind === "prose" || place.kind === "inline-math") {
+      const found = runWalker(roots, place.index, skipReplacedBlock);
+      if (!found.captured) return null;
+      if (found.captured.text === loc.text) return locatedFrom(found.captured.units, loc);
+      if (place.kind === "inline-math") {
+        const anchor = found.captured.units[0].startNode.parentElement;
+        return { callout: anchor };
+      }
+      return null;
+    }
+    const blocks = place.kind === "mermaid"
+      ? mermaidBlocks(doc)
+      : [...doc.querySelectorAll(".math-display")];
+    const block = blocks[place.n] ?? null;
+    if (!block) return { callout: null };
+    const replaced = block.classList.contains("mermaid-block")
+      || !!block.querySelector(".katex")
+      || block.classList.contains("render-error");
+    if (replaced) return { callout: block };
+    const found = runWalker([block], place.k);
+    if (!found.captured || found.captured.text !== loc.text) return null;
+    return locatedFrom(found.captured.units, loc);
+  }
+  const resolved = resolveLocated();
+  if (!resolved) return null;
+  if ("callout" in resolved) {
+    try {
+      const anchor = resolved.callout;
+      if (anchor) {
+        const anchorRange = doc.createRange();
+        anchorRange.selectNode(anchor);
+        scrollRangeIntoView(anchorRange, win);
+      }
+      doc.documentElement.appendChild(buildCallout(doc, loc));
+      timer = win.setTimeout(cleanup, SEARCH_HIGHLIGHT_MS);
+      return cleanup;
+    } catch {
+      cleanup();
+      return null;
+    }
+  }
+  const located = resolved;
   try {
     openDetails(located.line, win);
     let kind: LineKind = "visible";
