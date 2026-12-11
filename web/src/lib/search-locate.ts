@@ -414,6 +414,26 @@ function missesBorderBox(el: Element, range: Range): boolean {
   return !Array.from(range.getClientRects()).some((rect) => rect.width > 0 && rect.height > 0 && positiveArea(rect, box));
 }
 
+function openOverflow(patches: StylePatch[], el: HTMLElement, style: CSSStyleDeclaration, axes: { x: boolean; y: boolean }): void {
+  const inlineX = el.style.getPropertyValue("overflow-x");
+  const inlineY = el.style.getPropertyValue("overflow-y");
+  // A shorthand write replaces both longhands. Removing that shorthand later
+  // deletes them, so differing inline axes must be restored from the longhands.
+  if (inlineX !== "" || inlineY !== "") {
+    if (axes.x && !axisScrolls(inlineX)) remember(patches, el, "overflow-x", "visible");
+    if (axes.y && !axisScrolls(inlineY)) remember(patches, el, "overflow-y", "visible");
+    return;
+  }
+  const shorthand = el.style.getPropertyValue("overflow");
+  const keepScroll = axisScrolls(style.overflowX) || axisScrolls(style.overflowY);
+  if (axisClips(shorthand) && !keepScroll) {
+    remember(patches, el, "overflow", "visible");
+    return;
+  }
+  if (axes.x && !axisScrolls(style.overflowX)) remember(patches, el, "overflow-x", "visible");
+  if (axes.y && !axisScrolls(style.overflowY)) remember(patches, el, "overflow-y", "visible");
+}
+
 // A specified visible axis computes to auto when the other axis is neither visible nor clip.
 function relaxClip(
   patches: StylePatch[],
@@ -424,13 +444,7 @@ function relaxClip(
 ): boolean {
   const style = win.getComputedStyle(el);
   const axes = clippingAxes(style);
-  const keepScroll = axisScrolls(style.overflowX) || axisScrolls(style.overflowY);
-  if (axes.x && axes.y && !keepScroll) {
-    remember(patches, el, "overflow", "visible");
-  } else {
-    if (axes.x) remember(patches, el, "overflow-x", "visible");
-    if (axes.y) remember(patches, el, "overflow-y", "visible");
-  }
+  openOverflow(patches, el, style, axes);
   remember(patches, el, "clip", "auto");
   remember(patches, el, "clip-path", "none");
 
@@ -450,18 +464,30 @@ function relaxClip(
   return paired;
 }
 
-function applyReveal(range: Range, win: Window, scrolledY: Set<HTMLElement>): { patches: StylePatch[]; paired: HTMLElement[] } {
+function applyReveal(range: Range, win: Window, scrolledY: Set<HTMLElement>): { patches: StylePatch[]; paired: HTMLElement[]; relaxed: HTMLElement[] } {
   const patches: StylePatch[] = [];
   const paired: HTMLElement[] = [];
+  const relaxed: HTMLElement[] = [];
   const HTMLElementCtor = (win as ElementRealmWindow).HTMLElement;
   for (const el of ancestorElements(range.startContainer)) {
     if (!(el instanceof HTMLElementCtor)) continue;
     const fixes = revealFixes(el, range, win);
     if (fixes.includes("visibility")) remember(patches, el, "visibility", "visible");
     if (fixes.includes("opacity")) remember(patches, el, "opacity", "1");
-    if (fixes.includes("clip") && relaxClip(patches, el, range, win, scrolledY)) paired.push(el);
+    if (!fixes.includes("clip")) continue;
+    relaxed.push(el);
+    if (relaxClip(patches, el, range, win, scrolledY)) paired.push(el);
   }
-  return { patches, paired };
+  return { patches, paired, relaxed };
+}
+
+function openedClipStillHides(el: HTMLElement, range: Range, win: Window): boolean {
+  if (!missesBorderBox(el, range)) return false;
+  const style = win.getComputedStyle(el);
+  const axes = clippingAxes(style);
+  // Visible overflow and clip-path none may paint outside the border box.
+  if (!axes.x && !axes.y && style.clip === "auto" && style.clipPath === "none") return false;
+  return axes.x || axes.y || style.clip !== "auto" || style.clipPath !== "none";
 }
 
 function restorePatches(patches: StylePatch[]): void {
@@ -594,7 +620,8 @@ export function revealSearchLine(
       patches.push(...applied.patches);
       scrollRangeIntoView(located.line, win, scrolledY);
       const pairedStillClipped = applied.paired.some((el) => missesBorderBox(el, located.line));
-      if (stillObscured(located.line, win) || pairedStillClipped) {
+      const clipStillHides = applied.relaxed.some((el) => openedClipStillHides(el, located.line, win));
+      if (stillObscured(located.line, win) || pairedStillClipped || clipStillHides) {
         restorePatches(patches);
         patches.length = 0;
         const anchor = calloutAnchor(located.line, win);
