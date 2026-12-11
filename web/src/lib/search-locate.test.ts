@@ -1107,6 +1107,22 @@ describe("revealSearchLine", () => {
     else Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
   });
 
+  it("callouts a paragraph whose only content is inline math", () => {
+    const scrollBy = vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    const highlights = installHighlight();
+    const original = Range.prototype.getBoundingClientRect;
+    Range.prototype.getBoundingClientRect = () => boxAt(10);
+    setPreviewSource("docs/a.md", '<p><span class="math-inline">E = mc^2</span></p>');
+    const page = docOf('<main id="content"><p><span class="math-inline"><span class="katex">E</span></span></p></main>');
+    const cleanup = revealSearchLine(page, window, "docs/a.md", { line: 0, text: "E = mc^2", ranges: [] });
+    expect(cleanup).not.toBeNull();
+    expect(highlights.has("mino-search-line")).toBe(false);
+    expect(page.querySelector("[data-mino-search-callout]")).not.toBeNull();
+    expect(scrollBy).toHaveBeenCalled();
+    if (original) Range.prototype.getBoundingClientRect = original;
+    else Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
+  });
+
   it("returns null when previewSource is for another path", () => {
     vi.spyOn(window, "scrollBy").mockImplementation(() => {});
     installHighlight();
@@ -1139,6 +1155,29 @@ describe("revealSearchLine", () => {
     expect(highlights.has("mino-search-hit")).toBe(true);
     const hit = highlights.get("mino-search-hit") as { ranges: Range[] };
     expect(hit.ranges[0].toString()).toBe("beta");
+    if (original) Range.prototype.getBoundingClientRect = original;
+    else Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
+  });
+
+  it("highlights the first line of a later mermaid fence", () => {
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    const highlights = installHighlight();
+    const original = Range.prototype.getBoundingClientRect;
+    Range.prototype.getBoundingClientRect = () => boxAt(30);
+    setPreviewSource(
+      "docs/a.md",
+      '<pre><code class="language-mermaid">A\nB</code></pre><pre><code class="language-mermaid">alpha\nbeta</code></pre>',
+    );
+    const page = docOf(
+      '<main id="content"><figure class="mermaid-block"><div>Code</div><div>Preview</div><pre class="mermaid-source"><code>A\nB</code></pre></figure><pre><code class="language-mermaid">alpha\nbeta</code></pre></main>',
+    );
+    const loc = { line: 2, text: "alpha", ranges: [[0, 5]] as [number, number][] };
+    expect(locateSearchLine(page, "docs/a.md", loc)).toBeNull();
+    revealSearchLine(page, window, "docs/a.md", loc);
+    expect(highlights.has("mino-search-line")).toBe(true);
+    const hit = highlights.get("mino-search-hit") as { ranges: Range[] };
+    expect(hit.ranges[0].toString()).toBe("alpha");
+    expect(page.querySelector("[data-mino-search-callout]")).toBeNull();
     if (original) Range.prototype.getBoundingClientRect = original;
     else Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
   });

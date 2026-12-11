@@ -203,6 +203,7 @@ export function locateSearchLine(doc: Document, path: string, loc: LineLoc): Loc
 type Place =
   | { kind: "prose"; index: number }
   | { kind: "inline-math"; index: number }
+  | { kind: "inline-math-only"; n: number }
   | { kind: "mermaid" | "math"; n: number; k: number };
 
 function readPreviewSource(win: Window, path: string): string | null {
@@ -238,36 +239,39 @@ function runWalker(
   return walker;
 }
 
-function lineHolding(units: Unit[], node: Node): boolean {
-  return units.some((unit) => unit.startNode === node);
+function lineHolding(units: Unit[], node: Node, offset: number): boolean {
+  const first = units[0];
+  return first !== undefined && first.startNode === node && first.start === offset;
 }
 
 function placeLine(html: string, loc: LineLoc): Place | null {
   const { doc, roots } = sourceRoots(html);
   const found = runWalker(roots, loc.line);
   if (!found.captured || found.captured.text !== loc.text) return null;
-  const start = found.captured.units[0].startNode;
+  const origin = found.captured.units[0];
   const mathStart = found.captured.units.find((unit) =>
     unit.startNode.parentElement?.closest(".math-inline, .math-display"),
-  )?.startNode ?? start;
+  )?.startNode ?? origin.startNode;
   const host = mathStart.parentElement;
   const math = host?.closest(".math-inline, .math-display") ?? null;
   if (math?.classList.contains("math-inline")) {
-    // start 在被跳过的 span 里，留下来的行对不上这个文字节点。
+    // 公式在这一行的某个文字节点上，跳过 span 之后对不上那个节点。
     // 用包住该公式的父元素：留下来的行里有字落在这个父元素中，就是这一行。
     const block = math.parentElement;
     let index = -1;
     runWalker(roots, null, skipReplacedBlock, (units, i) => {
       if (block && units.some((unit) => block.contains(unit.startNode))) index = i;
     });
-    return index < 0 ? null : { kind: "inline-math", index };
+    if (index >= 0) return { kind: "inline-math", index };
+    const n = [...doc.querySelectorAll(".math-inline")].indexOf(math);
+    return n < 0 ? null : { kind: "inline-math-only", n };
   }
   if (math?.classList.contains("math-display")) {
     const blocks = [...doc.querySelectorAll(".math-display")];
     const n = blocks.indexOf(math);
     let k = -1;
     runWalker([math], null, undefined, (units, i) => {
-      if (lineHolding(units, start)) k = i;
+      if (lineHolding(units, origin.startNode, origin.start)) k = i;
     });
     return n < 0 || k < 0 ? null : { kind: "math", n, k };
   }
@@ -277,13 +281,13 @@ function placeLine(html: string, loc: LineLoc): Place | null {
     const n = blocks.indexOf(pre);
     let k = -1;
     runWalker([pre], null, undefined, (units, i) => {
-      if (lineHolding(units, start)) k = i;
+      if (lineHolding(units, origin.startNode, origin.start)) k = i;
     });
     return n < 0 || k < 0 ? null : { kind: "mermaid", n, k };
   }
   let index = -1;
   runWalker(roots, null, skipReplacedBlock, (units, i) => {
-    if (lineHolding(units, start)) index = i;
+    if (lineHolding(units, origin.startNode, origin.start)) index = i;
   });
   return index < 0 ? null : { kind: "prose", index };
 }
@@ -867,6 +871,11 @@ export function revealSearchLine(
     if (html === null) return null;
     const place = placeLine(html, loc);
     if (!place) return null;
+    if (place.kind === "inline-math-only") {
+      const formula = doc.querySelectorAll(".math-inline")[place.n] ?? null;
+      if (!formula) return { callout: null };
+      return { callout: formula.parentElement ?? formula };
+    }
     const roots = rootsFor(doc, path);
     if (!roots) return null;
     if (place.kind === "prose" || place.kind === "inline-math") {
