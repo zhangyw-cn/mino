@@ -1060,11 +1060,11 @@ describe("revealSearchLine", () => {
     const source = '<pre><code class="language-mermaid">A\nB</code></pre><p>图后的句子</p><p>图后的句子</p>';
     setPreviewSource("docs/a.md", source);
     const page = docOf(
-      '<main id="content"><figure class="mermaid-block"><pre class="mermaid-source"><code>A\nB</code></pre></figure><p>图后的句子</p><p>图后的句子</p></main>',
+      '<main id="content"><figure class="mermaid-block"><div>Code</div><div>Preview</div><pre class="mermaid-source"><code>A\nB</code></pre></figure><p>图后的句子</p><p>图后的句子</p></main>',
     );
-    const cleanup = revealSearchLine(page, window, "docs/a.md", {
-      line: 3, text: "图后的句子", ranges: [[0, 2]],
-    });
+    const loc = { line: 3, text: "图后的句子", ranges: [[0, 2]] as [number, number][] };
+    expect(locateSearchLine(page, "docs/a.md", loc)).toBeNull();
+    const cleanup = revealSearchLine(page, window, "docs/a.md", loc);
     expect(cleanup).not.toBeNull();
     expect(highlights.has("mino-search-line")).toBe(true);
     const hit = highlights.get("mino-search-hit") as { ranges: Range[] };
