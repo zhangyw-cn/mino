@@ -570,6 +570,92 @@ function scrollRangeIntoView(range: Range, win: Window, skipY?: Set<HTMLElement>
   win.scrollBy(0, range.getBoundingClientRect().top - SEARCH_SCROLL_MARGIN);
 }
 
+const MERMAID_WATCH_MARGIN = 400;
+
+function elementBefore(range: Range, el: Element): boolean {
+  if (!range.startContainer.isConnected || !el.isConnected) return false;
+  const pos = range.startContainer.compareDocumentPosition(el);
+  return (pos & Node.DOCUMENT_POSITION_PRECEDING) !== 0
+    && (pos & Node.DOCUMENT_POSITION_CONTAINS) === 0;
+}
+
+function intersectsExpandedViewport(el: Element, win: Window): boolean {
+  const box = el.getBoundingClientRect();
+  const margin = MERMAID_WATCH_MARGIN;
+  const width = Math.min(box.right, win.innerWidth + margin) - Math.max(box.left, -margin);
+  const height = Math.min(box.bottom, win.innerHeight + margin) - Math.max(box.top, -margin);
+  return width > 0 && height > 0;
+}
+
+function ordinaryCode(el: Element): boolean {
+  if (el.tagName !== "CODE") return false;
+  const pre = el.parentElement;
+  if (!pre || pre.tagName !== "PRE") return false;
+  if (el.classList.contains("language-mermaid")) return false;
+  if (el.closest("pre.mermaid-source")) return false;
+  return true;
+}
+
+function enhanceSettled(doc: Document, range: Range, win: Window): boolean {
+  for (const el of doc.querySelectorAll(".math-inline, .math-display")) {
+    if (!elementBefore(range, el)) continue;
+    if (el.classList.contains("render-error")) continue;
+    if (el.querySelector(".katex")) continue;
+    return false;
+  }
+  for (const el of doc.querySelectorAll("pre code")) {
+    if (!ordinaryCode(el) || !elementBefore(range, el)) continue;
+    if (el.classList.contains("hljs") || el.classList.contains("render-error")) continue;
+    return false;
+  }
+  for (const el of doc.querySelectorAll("pre code.language-mermaid")) {
+    const pre = el.parentElement;
+    if (!pre || !elementBefore(range, pre)) continue;
+    if (!intersectsExpandedViewport(pre, win)) continue;
+    return false;
+  }
+  return true;
+}
+
+function stickRoot(doc: Document, path: string): Element {
+  if (/\.md$/i.test(path)) return doc.querySelector("#content") ?? doc.documentElement;
+  return doc.documentElement;
+}
+
+function installStick(range: Range, win: Window, doc: Document, path: string): () => void {
+  const Ctor = (win as Window & { ResizeObserver?: typeof ResizeObserver }).ResizeObserver;
+  if (typeof Ctor !== "function") return () => {};
+  let stopped = false;
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    observer.disconnect();
+  };
+  const observer = new Ctor(() => {
+    if (stopped) return;
+    try {
+      if (!range.startContainer.isConnected) {
+        stop();
+        return;
+      }
+      if (range.getBoundingClientRect().top !== SEARCH_SCROLL_MARGIN) {
+        scrollRangeIntoView(range, win);
+      }
+      if (enhanceSettled(doc, range, win)) stop();
+    } catch {
+      stop();
+    }
+  });
+  observer.observe(stickRoot(doc, path));
+  try {
+    if (enhanceSettled(doc, range, win)) stop();
+  } catch (err) {
+    stop();
+    throw err;
+  }
+  return stop;
+}
+
 function openDetails(range: Range, win: Window): void {
   let node: Node | null = range.startContainer;
   while (node) {
@@ -614,8 +700,9 @@ export function revealSearchLine(
   const patches: StylePatch[] = [];
   const scrolls: ScrollPatch[] = [];
   let retainScroll = false;
+  let releaseStick = () => {};
   let timer: ReturnType<Window["setTimeout"]> | null = null;
-  const cleanup = () => {
+  const dismiss = () => {
     if (timer !== null) {
       win.clearTimeout(timer);
       timer = null;
@@ -626,6 +713,11 @@ export function revealSearchLine(
     patches.length = 0;
     clearSearchHighlight(doc, win);
     doc.querySelector("[data-mino-search-callout]")?.remove();
+  };
+  const cleanup = () => {
+    dismiss();
+    releaseStick();
+    releaseStick = () => {};
   };
   try {
     openDetails(located.line, win);
@@ -673,7 +765,8 @@ export function revealSearchLine(
     }
     applySearchHighlight(doc, win, located);
     retainScroll = true;
-    timer = win.setTimeout(cleanup, SEARCH_HIGHLIGHT_MS);
+    releaseStick = installStick(located.line, win, doc, path);
+    timer = win.setTimeout(dismiss, SEARCH_HIGHLIGHT_MS);
     return cleanup;
   } catch {
     cleanup();

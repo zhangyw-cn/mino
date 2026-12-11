@@ -149,6 +149,35 @@ function rect(top: number): DOMRect {
   } as DOMRect;
 }
 
+class FakeResize {
+  static last: FakeResize | null = null;
+  disconnected = false;
+  constructor(private readonly cb: ResizeObserverCallback) {
+    FakeResize.last = this;
+  }
+  observe() {}
+  unobserve() {}
+  disconnect() {
+    this.disconnected = true;
+  }
+  fire() {
+    this.cb([] as unknown as ResizeObserverEntry[], this as unknown as ResizeObserver);
+  }
+}
+
+function installResize() {
+  FakeResize.last = null;
+  (window as Window & { ResizeObserver?: typeof ResizeObserver }).ResizeObserver =
+    FakeResize as unknown as typeof ResizeObserver;
+}
+
+function boxAt(top: number, height = 20): DOMRect {
+  return {
+    x: 0, y: top, top, left: 0, right: 120, bottom: top + height, width: 120, height,
+    toJSON() { return {}; },
+  } as DOMRect;
+}
+
 describe("revealSearchLine", () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -856,5 +885,132 @@ describe("revealSearchLine", () => {
     cleanup?.();
     expect(() => cleanup?.()).not.toThrow();
     expect(page.querySelector("[data-mino-search-callout]")).toBeNull();
+  });
+
+  it("keeps the line 44px from the top when content above it grows", () => {
+    installResize();
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    installHighlight();
+    const page = docOf("<pre><code>src</code></pre><p>目标</p>");
+    let top = 80;
+    const original = Range.prototype.getBoundingClientRect;
+    Range.prototype.getBoundingClientRect = () => boxAt(top);
+    const cleanup = revealSearchLine(page, window, "a.html", {
+      line: 1, text: "目标", ranges: [],
+    });
+    expect(FakeResize.last?.disconnected).toBe(false);
+    const calls = (window.scrollBy as ReturnType<typeof vi.fn>).mock.calls.length;
+    top = 140;
+    FakeResize.last?.fire();
+    expect(window.scrollBy).toHaveBeenLastCalledWith(0, 140 - 44);
+    top = 44;
+    FakeResize.last?.fire();
+    expect((window.scrollBy as ReturnType<typeof vi.fn>).mock.calls.length).toBe(calls + 1);
+    cleanup?.();
+    expect(FakeResize.last?.disconnected).toBe(true);
+    top = 200;
+    FakeResize.last?.fire();
+    expect((window.scrollBy as ReturnType<typeof vi.fn>).mock.calls.length).toBe(calls + 1);
+    if (original) Range.prototype.getBoundingClientRect = original;
+    else Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
+  });
+
+  it("does not change scrollLeft while sticking", () => {
+    installResize();
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    installHighlight();
+    const page = docOf("<pre><code>src</code></pre><p>目标</p>");
+    const scroller = page.body;
+    scroller.scrollLeft = 15;
+    const original = Range.prototype.getBoundingClientRect;
+    Range.prototype.getBoundingClientRect = () => boxAt(90);
+    revealSearchLine(page, window, "a.html", { line: 1, text: "目标", ranges: [] });
+    FakeResize.last?.fire();
+    expect(scroller.scrollLeft).toBe(15);
+    if (original) Range.prototype.getBoundingClientRect = original;
+    else Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
+  });
+
+  it("drops the stick immediately when nothing above the line will grow", () => {
+    installResize();
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    installHighlight();
+    const page = docOf("<p>只有正文</p>");
+    const original = Range.prototype.getBoundingClientRect;
+    Range.prototype.getBoundingClientRect = () => boxAt(80);
+    revealSearchLine(page, window, "a.html", { line: 0, text: "只有正文", ranges: [] });
+    expect(FakeResize.last?.disconnected).toBe(true);
+    if (original) Range.prototype.getBoundingClientRect = original;
+    else Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
+  });
+
+  it("ignores a mermaid fence more than 400px outside the viewport", () => {
+    installResize();
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    installHighlight();
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 800 });
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 600 });
+    const page = docOf('<pre><code class="language-mermaid">g</code></pre><p>目标</p>');
+    const fence = page.querySelector("pre")!;
+    fence.getBoundingClientRect = () => boxAt(-5000, 40);
+    const original = Range.prototype.getBoundingClientRect;
+    Range.prototype.getBoundingClientRect = () => boxAt(80);
+    revealSearchLine(page, window, "a.html", { line: 1, text: "目标", ranges: [] });
+    expect(FakeResize.last?.disconnected).toBe(true);
+    if (original) Range.prototype.getBoundingClientRect = original;
+    else Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
+  });
+
+  it("waits for a nearby mermaid fence and then scrolls once more", () => {
+    installResize();
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    installHighlight();
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 800 });
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 600 });
+    const page = docOf('<pre><code class="language-mermaid">g</code></pre><p>目标</p>');
+    const fence = page.querySelector("pre")!;
+    fence.getBoundingClientRect = () => boxAt(20, 40);
+    let top = 80;
+    const original = Range.prototype.getBoundingClientRect;
+    Range.prototype.getBoundingClientRect = () => boxAt(top);
+    revealSearchLine(page, window, "a.html", { line: 1, text: "目标", ranges: [] });
+    expect(FakeResize.last?.disconnected).toBe(false);
+    fence.remove();
+    top = 120;
+    FakeResize.last?.fire();
+    expect(window.scrollBy).toHaveBeenLastCalledWith(0, 120 - 44);
+    expect(FakeResize.last?.disconnected).toBe(true);
+    if (original) Range.prototype.getBoundingClientRect = original;
+    else Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
+  });
+
+  it("leaves the stick in place when the highlight timer fires", () => {
+    installResize();
+    vi.useFakeTimers();
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    const highlights = installHighlight();
+    const page = docOf("<pre><code>src</code></pre><p>目标</p>");
+    const original = Range.prototype.getBoundingClientRect;
+    Range.prototype.getBoundingClientRect = () => boxAt(80);
+    revealSearchLine(page, window, "a.html", { line: 1, text: "目标", ranges: [] });
+    vi.advanceTimersByTime(1600);
+    expect(highlights.has("mino-search-line")).toBe(false);
+    expect(FakeResize.last?.disconnected).toBe(false);
+    if (original) Range.prototype.getBoundingClientRect = original;
+    else Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
+  });
+
+  it("does not stick a callout", () => {
+    installResize();
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    installHighlight();
+    const page = docOf('<p style="display:none">藏</p>');
+    const original = Range.prototype.getBoundingClientRect;
+    Range.prototype.getBoundingClientRect = () => boxAt(80);
+    revealSearchLine(page, window, "a.html", { line: 0, text: "藏", ranges: [] });
+    expect(page.querySelector("[data-mino-search-callout]")).not.toBeNull();
+    expect(FakeResize.last).toBeNull();
+    if (original) Range.prototype.getBoundingClientRect = original;
+    else Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
   });
 });
