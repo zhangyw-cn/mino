@@ -52,6 +52,8 @@ export const PreviewPane = forwardRef<PreviewPaneHandle, PreviewPaneProps>(
     ref,
   ) {
     const iframeRef = useRef<HTMLIFrameElement>(null);
+    const locateRef = useRef(locate);
+    locateRef.current = locate;
     const currentPathRef = useRef("");
     const displayedPathRef = useRef("");
     const navigatePendingRef = useRef(false);
@@ -85,7 +87,11 @@ export const PreviewPane = forwardRef<PreviewPaneHandle, PreviewPaneProps>(
       if (path !== currentPathRef.current) return;
       displayedPathRef.current = path;
       setDisplayedPath(path);
-      setNavigatePending(false);
+      const pendingLocate = locateRef.current;
+      const holdPending = !!pendingLocate
+        && pendingLocate.path === path
+        && appliedLocateNonce.current !== pendingLocate.nonce;
+      if (!holdPending) setNavigatePending(false);
       setReadyGeneration(openGeneration.current);
     }, []);
 
@@ -200,6 +206,51 @@ export const PreviewPane = forwardRef<PreviewPaneHandle, PreviewPaneProps>(
 
     applyOpenRef.current = applyOpen;
 
+    const locateClearRef = useRef<(() => void) | null>(null);
+    const appliedLocateNonce = useRef(0);
+
+    useEffect(() => {
+      return () => {
+        locateClearRef.current?.();
+        locateClearRef.current = null;
+      };
+    }, []);
+
+    useEffect(() => {
+      const clearPending = () => setNavigatePending(false);
+      if (!locate) {
+        locateClearRef.current?.();
+        locateClearRef.current = null;
+        clearPending();
+        return;
+      }
+      if (displayedPath !== locate.path) return;
+      if (openGeneration.current !== readyGeneration) return;
+      if (appliedLocateNonce.current === locate.nonce) return;
+      appliedLocateNonce.current = locate.nonce;
+      locateClearRef.current?.();
+      locateClearRef.current = null;
+      let doc: Document | null = null;
+      let win: Window | null = null;
+      try {
+        doc = iframeRef.current?.contentDocument ?? null;
+        win = iframeRef.current?.contentWindow ?? null;
+      } catch {
+        clearPending();
+        return;
+      }
+      if (!doc || !win) {
+        clearPending();
+        return;
+      }
+      try {
+        locateClearRef.current = revealSearchLine(doc, win, locate.path, locate.loc);
+      } catch {
+        locateClearRef.current = null;
+      }
+      clearPending();
+    }, [locate, displayedPath, readyGeneration]);
+
     useEffect(() => {
       applyOpen(openSignal.path, !!openSignal.force);
     }, [openSignal.nonce, openSignal.path, openSignal.force, applyOpen]);
@@ -286,40 +337,6 @@ export const PreviewPane = forwardRef<PreviewPaneHandle, PreviewPaneProps>(
         previewKeyCleanupRef.current = null;
       };
     }, []);
-
-    const locateClearRef = useRef<(() => void) | null>(null);
-    const appliedLocateNonce = useRef(0);
-
-    useEffect(() => {
-      return () => {
-        locateClearRef.current?.();
-        locateClearRef.current = null;
-      };
-    }, []);
-
-    useEffect(() => {
-      if (!locate) {
-        locateClearRef.current?.();
-        locateClearRef.current = null;
-        return;
-      }
-      if (displayedPath !== locate.path) return;
-      if (openGeneration.current !== readyGeneration) return;
-      if (appliedLocateNonce.current === locate.nonce) return;
-      appliedLocateNonce.current = locate.nonce;
-      locateClearRef.current?.();
-      locateClearRef.current = null;
-      let doc: Document | null = null;
-      let win: Window | null = null;
-      try {
-        doc = iframeRef.current?.contentDocument ?? null;
-        win = iframeRef.current?.contentWindow ?? null;
-      } catch {
-        return;
-      }
-      if (!doc || !win) return;
-      locateClearRef.current = revealSearchLine(doc, win, locate.path, locate.loc);
-    }, [locate, displayedPath, readyGeneration]);
 
     const onIframeLoad = useCallback(() => {
       bindPreviewHotkeys();

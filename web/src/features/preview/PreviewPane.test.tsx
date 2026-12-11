@@ -2,6 +2,7 @@ import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { previewErrorMessage, previewReadyMessage } from "../../lib/preview-session";
 import type { SearchLocateRequest } from "../../lib/search-locate";
+import * as searchLocate from "../../lib/search-locate";
 import { previewURL } from "./preview-url";
 import { PreviewPane, type PreviewOpenSignal } from "./PreviewPane";
 
@@ -250,6 +251,105 @@ describe("PreviewPane", () => {
       view.container.querySelector("iframe")?.dispatchEvent(new Event("load"));
     });
     expect(highlightsOf(win!).size).toBe(0);
+    expect(view.container.querySelector("iframe")?.className).not.toContain("preview-pending");
+  });
+
+  it("keeps the html iframe hidden until the locate scroll is written", () => {
+    const signal: PreviewOpenSignal = { path: "hello.html", force: false, nonce: 2 };
+    let iframe: HTMLIFrameElement | null = null;
+    const spy = vi.spyOn(searchLocate, "revealSearchLine").mockImplementation(() => {
+      expect(iframe?.className).toContain("preview-pending");
+      return () => {};
+    });
+    const view = render(
+      <PreviewPane
+        openSignal={signal}
+        previewWidth="wide"
+        locate={helloLoc}
+        onIframeRef={(node) => {
+          iframe = node;
+          if (node) installPreview(node, "hello.html", "<p>hello</p>");
+        }}
+      />,
+    );
+    expect(view.container.querySelector("iframe")?.className).toContain("preview-pending");
+    act(() => {
+      view.container.querySelector("iframe")?.dispatchEvent(new Event("load"));
+    });
+    expect(spy).toHaveBeenCalled();
+    expect(view.container.querySelector("iframe")?.className).not.toContain("preview-pending");
+    spy.mockRestore();
+  });
+
+  it("drops preview-pending on html load when there is no locate", () => {
+    const signal: PreviewOpenSignal = { path: "hello.html", force: false, nonce: 2 };
+    const view = render(
+      <PreviewPane
+        openSignal={signal}
+        previewWidth="wide"
+        onIframeRef={(node) => {
+          if (node) installPreview(node, "hello.html", "<p>hello</p>");
+        }}
+      />,
+    );
+    expect(view.container.querySelector("iframe")?.className).toContain("preview-pending");
+    act(() => {
+      view.container.querySelector("iframe")?.dispatchEvent(new Event("load"));
+    });
+    expect(view.container.querySelector("iframe")?.className).not.toContain("preview-pending");
+  });
+
+  it("drops preview-pending when the html document cannot be read", () => {
+    const signal: PreviewOpenSignal = { path: "hello.html", force: false, nonce: 2 };
+    const view = render(
+      <PreviewPane
+        openSignal={signal}
+        previewWidth="wide"
+        locate={helloLoc}
+        onIframeRef={(node) => {
+          if (!node) return;
+          installPreview(node, "hello.html", "<p>hello</p>");
+          Object.defineProperty(node, "contentDocument", {
+            configurable: true,
+            get() {
+              throw new Error("cross-origin");
+            },
+          });
+        }}
+      />,
+    );
+    act(() => {
+      view.container.querySelector("iframe")?.dispatchEvent(new Event("load"));
+    });
+    expect(view.container.querySelector("iframe")?.className).not.toContain("preview-pending");
+  });
+
+  it("does not add preview-pending again for another snippet in the same html file", () => {
+    const signal: PreviewOpenSignal = { path: "hello.html", force: false, nonce: 2 };
+    const view = render(
+      <PreviewPane
+        openSignal={signal}
+        previewWidth="wide"
+        locate={helloLoc}
+        onIframeRef={(node) => {
+          if (node) installPreview(node, "hello.html", "<p>hello</p>");
+        }}
+      />,
+    );
+    act(() => {
+      view.container.querySelector("iframe")?.dispatchEvent(new Event("load"));
+    });
+    view.rerender(
+      <PreviewPane
+        openSignal={signal}
+        previewWidth="wide"
+        locate={{ ...helloLoc, nonce: 2, loc: { line: 0, text: "hello", ranges: [[0, 2]] } }}
+        onIframeRef={(node) => {
+          if (node) installPreview(node, "hello.html", "<p>hello</p>");
+        }}
+      />,
+    );
+    expect(view.container.querySelector("iframe")?.className).not.toContain("preview-pending");
   });
 
   it("waits to locate the file again when a switch is still in flight", () => {
