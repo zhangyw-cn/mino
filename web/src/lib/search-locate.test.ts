@@ -1006,6 +1006,72 @@ describe("revealSearchLine", () => {
     else Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
   });
 
+  it("switches to a callout when the stuck line is replaced by a mermaid block", () => {
+    installResize();
+    vi.useFakeTimers();
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    const highlights = installHighlight();
+    const page = docOf('<pre><code>src</code></pre><pre><code class="language-mermaid">alpha</code></pre>');
+    const pre = page.querySelector("pre code.language-mermaid")!.parentElement!;
+    const original = Range.prototype.getBoundingClientRect;
+    Range.prototype.getBoundingClientRect = () => boxAt(80);
+    revealSearchLine(page, window, "a.html", { line: 1, text: "alpha", ranges: [] });
+    expect(highlights.has("mino-search-line")).toBe(true);
+    const figure = page.createElement("figure");
+    figure.className = "mermaid-block";
+    pre.replaceWith(figure);
+    FakeResize.last?.fire();
+    expect(FakeResize.last?.disconnected).toBe(true);
+    expect(highlights.has("mino-search-line")).toBe(false);
+    expect(page.querySelector("[data-mino-search-callout]")?.textContent).toContain("alpha");
+    vi.advanceTimersByTime(1599);
+    expect(page.querySelector("[data-mino-search-callout]")).not.toBeNull();
+    vi.advanceTimersByTime(1);
+    expect(page.querySelector("[data-mino-search-callout]")).toBeNull();
+    if (original) Range.prototype.getBoundingClientRect = original;
+    else Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
+  });
+
+  it("only drops the stick when the range disconnects for another reason", () => {
+    installResize();
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    const highlights = installHighlight();
+    const page = docOf("<pre><code>src</code></pre><p>目标</p>");
+    const original = Range.prototype.getBoundingClientRect;
+    Range.prototype.getBoundingClientRect = () => boxAt(80);
+    revealSearchLine(page, window, "a.html", { line: 1, text: "目标", ranges: [] });
+    page.querySelector("p")!.remove();
+    FakeResize.last?.fire();
+    expect(FakeResize.last?.disconnected).toBe(true);
+    expect(page.querySelector("[data-mino-search-callout]")).toBeNull();
+    expect(highlights.has("mino-search-line")).toBe(true);
+    if (original) Range.prototype.getBoundingClientRect = original;
+    else Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
+  });
+
+  it("stops sticking when the resize callback throws and leaves the highlight timer", () => {
+    installResize();
+    vi.useFakeTimers();
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    const highlights = installHighlight();
+    const page = docOf("<pre><code>src</code></pre><p>目标</p>");
+    const original = Range.prototype.getBoundingClientRect;
+    let blow = false;
+    Range.prototype.getBoundingClientRect = () => {
+      if (blow) throw new Error("rect");
+      return boxAt(80);
+    };
+    revealSearchLine(page, window, "a.html", { line: 1, text: "目标", ranges: [] });
+    blow = true;
+    FakeResize.last?.fire();
+    expect(FakeResize.last?.disconnected).toBe(true);
+    expect(highlights.has("mino-search-line")).toBe(true);
+    vi.advanceTimersByTime(1600);
+    expect(highlights.has("mino-search-line")).toBe(false);
+    if (original) Range.prototype.getBoundingClientRect = original;
+    else Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
+  });
+
   it("does not stick a callout", () => {
     installResize();
     vi.spyOn(window, "scrollBy").mockImplementation(() => {});

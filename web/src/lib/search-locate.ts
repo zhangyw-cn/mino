@@ -755,9 +755,53 @@ function stickRoot(doc: Document, path: string): Element {
   return doc.documentElement;
 }
 
-function installStick(range: Range, win: Window, doc: Document, path: string): () => void {
+function blockIndex(blocks: Element[], origin: Element | null): number {
+  if (!origin) return -1;
+  return blocks.findIndex((block) => block === origin || block.contains(origin));
+}
+
+type StickSlot =
+  | { kind: "mermaid"; n: number }
+  | { kind: "math"; selector: ".math-display" | ".math-inline"; n: number };
+
+function stickSlot(origin: Element | null): StickSlot | null {
+  if (!origin) return null;
+  const pre = origin.closest("pre");
+  if (pre?.querySelector("code.language-mermaid")) {
+    const n = blockIndex(mermaidBlocks(pre.ownerDocument), pre);
+    return n < 0 ? null : { kind: "mermaid", n };
+  }
+  const math = origin.closest(".math-inline, .math-display");
+  if (!math) return null;
+  const selector = math.classList.contains("math-display") ? ".math-display" : ".math-inline";
+  const n = [...math.ownerDocument.querySelectorAll(selector)].indexOf(math);
+  return n < 0 ? null : { kind: "math", selector, n };
+}
+
+function replacedBlock(doc: Document, slot: StickSlot | null): Element | null {
+  if (!slot) return null;
+  if (slot.kind === "mermaid") {
+    const block = mermaidBlocks(doc)[slot.n] ?? null;
+    return block?.classList.contains("mermaid-block") ? block : null;
+  }
+  const block = doc.querySelectorAll(slot.selector).item(slot.n);
+  if (!block) return null;
+  if (block.querySelector(".katex") || block.classList.contains("render-error")) return block;
+  return null;
+}
+
+function installStick(
+  range: Range,
+  win: Window,
+  doc: Document,
+  path: string,
+  onReplaced: (block: Element) => void,
+): () => void {
   const Ctor = (win as Window & { ResizeObserver?: typeof ResizeObserver }).ResizeObserver;
   if (typeof Ctor !== "function") return () => {};
+  const start = range.startContainer;
+  const origin = start.nodeType === Node.ELEMENT_NODE ? (start as Element) : start.parentElement;
+  const slot = stickSlot(origin);
   let stopped = false;
   const stop = () => {
     if (stopped) return;
@@ -767,8 +811,11 @@ function installStick(range: Range, win: Window, doc: Document, path: string): (
   const observer = new Ctor(() => {
     if (stopped) return;
     try {
-      if (!range.startContainer.isConnected) {
+      // replaceWith 之后 Range 边界会落到仍连接的父节点上，记下的元素才表示这一行已离开文档。
+      if (!range.startContainer.isConnected || (origin !== null && !origin.isConnected)) {
         stop();
+        const block = replacedBlock(doc, slot);
+        if (block) onReplaced(block);
         return;
       }
       if (range.getBoundingClientRect().top !== SEARCH_SCROLL_MARGIN) {
@@ -966,7 +1013,20 @@ export function revealSearchLine(
     }
     applySearchHighlight(doc, win, located);
     retainScroll = true;
-    releaseStick = installStick(located.line, win, doc, path);
+    releaseStick = installStick(located.line, win, doc, path, (block) => {
+      clearSearchHighlight(doc, win);
+      if (timer !== null) win.clearTimeout(timer);
+      const anchorRange = doc.createRange();
+      anchorRange.selectNode(block);
+      try {
+        scrollRangeIntoView(anchorRange, win);
+      } catch {
+        /* 滚动失败也留下提示条 */
+      }
+      doc.querySelector("[data-mino-search-callout]")?.remove();
+      doc.documentElement.appendChild(buildCallout(doc, loc));
+      timer = win.setTimeout(dismiss, SEARCH_HIGHLIGHT_MS);
+    });
     timer = win.setTimeout(dismiss, SEARCH_HIGHLIGHT_MS);
     return cleanup;
   } catch {
