@@ -409,19 +409,43 @@ function scrollAxisBy(el: HTMLElement, range: Range, axis: "x" | "y"): void {
   else el.scrollTop += next.top - box.top - SEARCH_SCROLL_MARGIN;
 }
 
+type ScrollPatch = { element: HTMLElement; left: number; top: number };
+
+function rememberScroll(scrolls: ScrollPatch[], el: HTMLElement): void {
+  if (scrolls.some((patch) => patch.element === el)) return;
+  scrolls.push({ element: el, left: el.scrollLeft, top: el.scrollTop });
+}
+
+function restoreScrolls(scrolls: ScrollPatch[]): void {
+  for (const patch of scrolls) {
+    if (!patch.element.isConnected) continue;
+    patch.element.scrollLeft = patch.left;
+    patch.element.scrollTop = patch.top;
+  }
+}
+
+function axisMisses(el: Element, range: Range, axis: "x" | "y"): boolean {
+  const box = el.getBoundingClientRect();
+  return !Array.from(range.getClientRects()).some((rect) => {
+    if (!(rect.width > 0 && rect.height > 0)) return false;
+    if (axis === "x") return Math.min(rect.right, box.right) - Math.max(rect.left, box.left) > 0;
+    return Math.min(rect.bottom, box.bottom) - Math.max(rect.top, box.top) > 0;
+  });
+}
+
 function missesBorderBox(el: Element, range: Range): boolean {
   const box = el.getBoundingClientRect();
   return !Array.from(range.getClientRects()).some((rect) => rect.width > 0 && rect.height > 0 && positiveArea(rect, box));
 }
 
 function openOverflow(patches: StylePatch[], el: HTMLElement, style: CSSStyleDeclaration, axes: { x: boolean; y: boolean }): void {
-  const inlineX = el.style.getPropertyValue("overflow-x");
-  const inlineY = el.style.getPropertyValue("overflow-y");
-  // A shorthand write replaces both longhands. Removing that shorthand later
-  // deletes them, so differing inline axes must be restored from the longhands.
-  if (inlineX !== "" || inlineY !== "") {
-    if (axes.x && !axisScrolls(inlineX)) remember(patches, el, "overflow-x", "visible");
-    if (axes.y && !axisScrolls(inlineY)) remember(patches, el, "overflow-y", "visible");
+  const longhandX = el.style.getPropertyValue("overflow-x");
+  const longhandY = el.style.getPropertyValue("overflow-y");
+  // Writing the overflow shorthand replaces both longhands, and removing
+  // that shorthand deletes them. Differing axes are restored from the longhands.
+  if (longhandX !== "" || longhandY !== "") {
+    if (axes.x && !axisScrolls(longhandX)) remember(patches, el, "overflow-x", "visible");
+    if (axes.y && !axisScrolls(longhandY)) remember(patches, el, "overflow-y", "visible");
     return;
   }
   const shorthand = el.style.getPropertyValue("overflow");
@@ -437,6 +461,7 @@ function openOverflow(patches: StylePatch[], el: HTMLElement, style: CSSStyleDec
 // A specified visible axis computes to auto when the other axis is neither visible nor clip.
 function relaxClip(
   patches: StylePatch[],
+  scrolls: ScrollPatch[],
   el: HTMLElement,
   range: Range,
   win: Window,
@@ -449,22 +474,25 @@ function relaxClip(
   remember(patches, el, "clip-path", "none");
 
   const after = win.getComputedStyle(el);
-  let paired = false;
-  if (axes.x && axisScrolls(after.overflowX)) {
-    paired = true;
-    if (el.scrollWidth > el.clientWidth) scrollAxisBy(el, range, "x");
+  const pairedX = axes.x && axisScrolls(after.overflowX) && axisMisses(el, range, "x");
+  const pairedY = axes.y && axisScrolls(after.overflowY) && axisMisses(el, range, "y");
+  const scrollX = pairedX && el.scrollWidth > el.clientWidth;
+  const scrollY = pairedY && el.scrollHeight > el.clientHeight;
+  if (scrollX || scrollY) rememberScroll(scrolls, el);
+  if (scrollX) scrollAxisBy(el, range, "x");
+  if (scrollY) {
+    scrollAxisBy(el, range, "y");
+    scrolledY.add(el);
   }
-  if (axes.y && axisScrolls(after.overflowY)) {
-    paired = true;
-    if (el.scrollHeight > el.clientHeight) {
-      scrollAxisBy(el, range, "y");
-      scrolledY.add(el);
-    }
-  }
-  return paired;
+  return pairedX || pairedY;
 }
 
-function applyReveal(range: Range, win: Window, scrolledY: Set<HTMLElement>): { patches: StylePatch[]; paired: HTMLElement[]; relaxed: HTMLElement[] } {
+function applyReveal(
+  range: Range,
+  win: Window,
+  scrolledY: Set<HTMLElement>,
+  scrolls: ScrollPatch[],
+): { patches: StylePatch[]; paired: HTMLElement[]; relaxed: HTMLElement[] } {
   const patches: StylePatch[] = [];
   const paired: HTMLElement[] = [];
   const relaxed: HTMLElement[] = [];
@@ -476,7 +504,7 @@ function applyReveal(range: Range, win: Window, scrolledY: Set<HTMLElement>): { 
     if (fixes.includes("opacity")) remember(patches, el, "opacity", "1");
     if (!fixes.includes("clip")) continue;
     relaxed.push(el);
-    if (relaxClip(patches, el, range, win, scrolledY)) paired.push(el);
+    if (relaxClip(patches, scrolls, el, range, win, scrolledY)) paired.push(el);
   }
   return { patches, paired, relaxed };
 }
@@ -584,12 +612,16 @@ export function revealSearchLine(
   const located = locateSearchLine(doc, path, loc);
   if (!located) return null;
   const patches: StylePatch[] = [];
+  const scrolls: ScrollPatch[] = [];
+  let retainScroll = false;
   let timer: ReturnType<Window["setTimeout"]> | null = null;
   const cleanup = () => {
     if (timer !== null) {
       win.clearTimeout(timer);
       timer = null;
     }
+    if (!retainScroll) restoreScrolls(scrolls);
+    scrolls.length = 0;
     restorePatches(patches);
     patches.length = 0;
     clearSearchHighlight(doc, win);
@@ -616,12 +648,14 @@ export function revealSearchLine(
     }
     if (kind === "reveal") {
       const scrolledY = new Set<HTMLElement>();
-      const applied = applyReveal(located.line, win, scrolledY);
+      const applied = applyReveal(located.line, win, scrolledY, scrolls);
       patches.push(...applied.patches);
       scrollRangeIntoView(located.line, win, scrolledY);
       const pairedStillClipped = applied.paired.some((el) => missesBorderBox(el, located.line));
       const clipStillHides = applied.relaxed.some((el) => openedClipStillHides(el, located.line, win));
       if (stillObscured(located.line, win) || pairedStillClipped || clipStillHides) {
+        restoreScrolls(scrolls);
+        scrolls.length = 0;
         restorePatches(patches);
         patches.length = 0;
         const anchor = calloutAnchor(located.line, win);
@@ -638,6 +672,7 @@ export function revealSearchLine(
       scrollRangeIntoView(located.line, win);
     }
     applySearchHighlight(doc, win, located);
+    retainScroll = true;
     timer = win.setTimeout(cleanup, SEARCH_HIGHLIGHT_MS);
     return cleanup;
   } catch {

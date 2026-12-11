@@ -397,7 +397,7 @@ describe("revealSearchLine", () => {
     };
   }
 
-  it("reveals visibility:hidden text and restores the inline value", () => {
+  it("reveals visibility:hidden text and restores the previous value", () => {
     vi.useFakeTimers();
     vi.spyOn(window, "scrollBy").mockImplementation(() => {});
     const highlights = installHighlight();
@@ -416,7 +416,7 @@ describe("revealSearchLine", () => {
     restore();
   });
 
-  it("reveals opacity 0 from a stylesheet rule by removing the inline override", () => {
+  it("reveals opacity 0 from a stylesheet rule by removing the override", () => {
     vi.useFakeTimers();
     vi.spyOn(window, "scrollBy").mockImplementation(() => {});
     installHighlight();
@@ -581,7 +581,7 @@ describe("revealSearchLine", () => {
     Range.prototype.getBoundingClientRect = originalBox;
   });
 
-  it("uses a callout when visibility stays hidden after the inline write", () => {
+  it("uses a callout when visibility stays hidden after the write", () => {
     vi.spyOn(window, "scrollBy").mockImplementation(() => {});
     const highlights = installHighlight();
     const restore = mockInsideViewport();
@@ -669,6 +669,103 @@ describe("revealSearchLine", () => {
     expect(page.querySelector("[data-mino-search-callout]")).toBeNull();
     expect(clipper.style.overflowY).toBe("scroll");
     expect(clipper.style.overflow).not.toBe("visible");
+    Range.prototype.getClientRects = originalClient;
+    Range.prototype.getBoundingClientRect = originalBox;
+  });
+
+  it("leaves the horizontal offset when only the vertical axis misses the box", () => {
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    installHighlight();
+    const page = docOf('<div style="overflow-x:hidden;overflow-y:scroll"><p>竖裁</p></div>');
+    const clipper = page.querySelector("div")!;
+    stubPairedOverflow(clipper);
+    Object.defineProperty(clipper, "scrollWidth", { value: 400 });
+    Object.defineProperty(clipper, "clientWidth", { value: 100 });
+    clipper.scrollLeft = 15;
+    const outsideY = box(10, 80, 40, 20);
+    const originalClient = Range.prototype.getClientRects;
+    const originalBox = Range.prototype.getBoundingClientRect;
+    Range.prototype.getClientRects = (() => [outsideY]) as unknown as typeof Range.prototype.getClientRects;
+    Range.prototype.getBoundingClientRect = () => outsideY;
+    vi.spyOn(clipper, "getBoundingClientRect").mockReturnValue(box(0, 0, 100, 40));
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 800 });
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 600 });
+    revealSearchLine(page, window, "a.html", { line: 0, text: "竖裁", ranges: [[0, 2]] });
+    expect(clipper.scrollLeft).toBe(15);
+    Range.prototype.getClientRects = originalClient;
+    Range.prototype.getBoundingClientRect = originalBox;
+  });
+
+  it("restores the scroll offset when the line stays outside the border box", () => {
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    const highlights = installHighlight();
+    const page = docOf('<div style="overflow-x:hidden;overflow-y:scroll"><p>横裁</p></div>');
+    const clipper = page.querySelector("div")!;
+    stubPairedOverflow(clipper);
+    Object.defineProperty(clipper, "scrollWidth", { value: 400 });
+    Object.defineProperty(clipper, "clientWidth", { value: 100 });
+    clipper.scrollLeft = 30;
+    const outside = box(180, 8, 40, 20);
+    const originalClient = Range.prototype.getClientRects;
+    const originalBox = Range.prototype.getBoundingClientRect;
+    Range.prototype.getClientRects = (() => [outside]) as unknown as typeof Range.prototype.getClientRects;
+    Range.prototype.getBoundingClientRect = () => outside;
+    vi.spyOn(clipper, "getBoundingClientRect").mockReturnValue(box(0, 0, 100, 40));
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 800 });
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 600 });
+    revealSearchLine(page, window, "a.html", { line: 0, text: "横裁", ranges: [[0, 2]] });
+    expect(highlights.has("mino-search-hit")).toBe(false);
+    expect(page.querySelector("[data-mino-search-callout]")).not.toBeNull();
+    expect(clipper.scrollLeft).toBe(30);
+    expect(clipper.style.overflowX).not.toBe("visible");
+    Range.prototype.getClientRects = originalClient;
+    Range.prototype.getBoundingClientRect = originalBox;
+  });
+
+  it("uses a callout when opacity stays 0 after the write", () => {
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    const highlights = installHighlight();
+    const restore = mockInsideViewport();
+    const page = docOf('<p style="opacity:0">透</p>');
+    const paragraph = page.querySelector("p")!;
+    const realGetComputedStyle = window.getComputedStyle.bind(window);
+    vi.spyOn(window, "getComputedStyle").mockImplementation((el) => {
+      const style = realGetComputedStyle(el);
+      if (el !== paragraph) return style;
+      return new Proxy(style, {
+        get(target, prop, receiver) {
+          if (prop === "opacity") return "0";
+          const value = Reflect.get(target, prop, receiver);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      });
+    });
+    revealSearchLine(page, window, "a.html", { line: 0, text: "透", ranges: [[0, 1]] });
+    expect(highlights.has("mino-search-line")).toBe(false);
+    expect(page.querySelector("[data-mino-search-callout]")?.textContent).toContain("透");
+    expect(paragraph.style.opacity).toBe("0");
+    restore();
+  });
+
+  it("opens opacity and overflow on one ancestor that is both transparent and clipped", () => {
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    const highlights = installHighlight();
+    const page = docOf('<div style="opacity:0;overflow:hidden"><p>双因</p></div>');
+    const clipper = page.querySelector("div")!;
+    const inside = box(0, 80, 40, 20);
+    const outside = box(0, 800, 40, 20);
+    const originalClient = Range.prototype.getClientRects;
+    const originalBox = Range.prototype.getBoundingClientRect;
+    Range.prototype.getClientRects = (() => [clipper.style.overflow === "visible" ? inside : outside]) as unknown as typeof Range.prototype.getClientRects;
+    Range.prototype.getBoundingClientRect = () => (clipper.style.overflow === "visible" ? inside : outside);
+    vi.spyOn(clipper, "getBoundingClientRect").mockReturnValue(box(0, 0, 100, 40));
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 800 });
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 600 });
+    revealSearchLine(page, window, "a.html", { line: 0, text: "双因", ranges: [[0, 2]] });
+    expect(clipper.style.opacity).toBe("1");
+    expect(clipper.style.overflow).toBe("visible");
+    expect(highlights.has("mino-search-hit")).toBe(true);
+    expect(page.querySelector("[data-mino-search-callout]")).toBeNull();
     Range.prototype.getClientRects = originalClient;
     Range.prototype.getBoundingClientRect = originalBox;
   });
