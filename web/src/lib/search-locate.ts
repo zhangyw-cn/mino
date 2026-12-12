@@ -227,6 +227,11 @@ function skipReplacedBlock(el: Element): boolean {
   return el.tagName === "PRE" && !!el.querySelector("code.language-mermaid");
 }
 
+function skipShiftBlock(el: Element): boolean {
+  if (el.classList.contains("math-inline")) return false;
+  return skipReplacedBlock(el);
+}
+
 function runWalker(
   roots: Node[],
   target: number | null,
@@ -764,16 +769,9 @@ type StickSlot =
   | { kind: "mermaid"; n: number }
   | { kind: "math"; selector: ".math-display" | ".math-inline"; n: number };
 
-function mathInLine(range: Range, origin: Element | null): Element | null {
-  const direct = origin?.closest(".math-inline, .math-display") ?? null;
-  if (direct) return direct;
-  const root = range.commonAncestorContainer;
-  const scope = root.nodeType === Node.ELEMENT_NODE ? (root as Element) : root.parentElement;
-  if (!scope) return null;
-  for (const el of scope.querySelectorAll(".math-inline, .math-display")) {
-    if (range.intersectsNode(el)) return el;
-  }
-  return null;
+function boundaryInside(node: Node, math: Element): boolean {
+  const el = node.nodeType === Node.ELEMENT_NODE ? (node as Element) : node.parentElement;
+  return !!el && (el === math || math.contains(el));
 }
 
 function stickSlot(range: Range, origin: Element | null): StickSlot | null {
@@ -782,8 +780,9 @@ function stickSlot(range: Range, origin: Element | null): StickSlot | null {
     const n = blockIndex(mermaidBlocks(pre.ownerDocument), pre);
     return n < 0 ? null : { kind: "mermaid", n };
   }
-  const math = mathInLine(range, origin);
+  const math = origin?.closest(".math-inline, .math-display") ?? null;
   if (!math) return null;
+  if (!boundaryInside(range.startContainer, math) || !boundaryInside(range.endContainer, math)) return null;
   const selector = math.classList.contains("math-display") ? ".math-display" : ".math-inline";
   const n = [...math.ownerDocument.querySelectorAll(selector)].indexOf(math);
   return n < 0 ? null : { kind: "math", selector, n };
@@ -941,19 +940,33 @@ export function revealSearchLine(
     if (place.kind === "inline-math-only") {
       const formula = doc.querySelectorAll(".math-inline")[place.n] ?? null;
       if (!formula) return { callout: null };
-      return { callout: formula.parentElement ?? formula };
+      if (formula.querySelector(".katex") || formula.classList.contains("render-error")) {
+        return { callout: formula.parentElement ?? formula };
+      }
+      const onlyRoots = rootsFor(doc, path);
+      if (!onlyRoots) return null;
+      let index = -1;
+      runWalker(onlyRoots, null, skipShiftBlock, (units, i) => {
+        if (units.some((unit) => formula.contains(unit.startNode))) index = i;
+      });
+      if (index < 0) return null;
+      const onlyLine = runWalker(onlyRoots, index, skipShiftBlock);
+      if (!onlyLine.captured || onlyLine.captured.text !== loc.text) return null;
+      return locatedFrom(onlyLine.captured.units, loc);
     }
     const roots = rootsFor(doc, path);
     if (!roots) return null;
-    if (place.kind === "prose" || place.kind === "inline-math") {
-      const found = runWalker(roots, place.index, skipReplacedBlock);
+    if (place.kind === "inline-math") {
+      const found = runWalker(roots, place.index, skipShiftBlock);
       if (!found.captured) return null;
       if (found.captured.text === loc.text) return locatedFrom(found.captured.units, loc);
-      if (place.kind === "inline-math") {
-        const anchor = found.captured.units[0].startNode.parentElement;
-        return { callout: anchor };
-      }
-      return null;
+      const anchor = found.captured.units[0].startNode.parentElement;
+      return { callout: anchor };
+    }
+    if (place.kind === "prose") {
+      const found = runWalker(roots, place.index, skipReplacedBlock);
+      if (!found.captured || found.captured.text !== loc.text) return null;
+      return locatedFrom(found.captured.units, loc);
     }
     const blocks = place.kind === "mermaid"
       ? mermaidBlocks(doc)

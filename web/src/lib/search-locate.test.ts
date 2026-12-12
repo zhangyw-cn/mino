@@ -1056,7 +1056,7 @@ describe("revealSearchLine", () => {
     else Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
   });
 
-  it("switches to a callout when a stuck inline formula fails in place", () => {
+  it("keeps sticking when an inline formula in the sentence fails in place", () => {
     installResize();
     vi.useFakeTimers();
     vi.spyOn(window, "scrollBy").mockImplementation(() => {});
@@ -1070,10 +1070,43 @@ describe("revealSearchLine", () => {
     formula.classList.add("render-error");
     formula.textContent = "Math render failed";
     FakeResize.last?.fire();
-    expect(FakeResize.last?.disconnected).toBe(true);
-    expect(highlights.has("mino-search-line")).toBe(false);
-    expect(page.querySelector("[data-mino-search-callout]")).not.toBeNull();
+    expect(FakeResize.last?.disconnected).toBe(false);
+    expect(highlights.has("mino-search-line")).toBe(true);
+    expect(page.querySelector("[data-mino-search-callout]")).toBeNull();
     expect(formula.isConnected).toBe(true);
+    if (original) Range.prototype.getBoundingClientRect = original;
+    else Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
+  });
+
+  it("keeps the sentence on screen after its inline formula renders and the diagram above grows", () => {
+    installResize();
+    const scrollBy = vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    const highlights = installHighlight();
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 800 });
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 600 });
+    let top = 80;
+    const page = docOf('<pre><code class="language-mermaid">A\nB</code></pre><p>前 <span class="math-inline">E = mc^2</span> 后</p>');
+    const pre = page.querySelector("pre code.language-mermaid")!.parentElement!;
+    pre.getBoundingClientRect = () => boxAt(20, 40);
+    const formula = page.querySelector(".math-inline") as HTMLElement;
+    const original = Range.prototype.getBoundingClientRect;
+    Range.prototype.getBoundingClientRect = () => boxAt(top);
+    revealSearchLine(page, window, "a.html", { line: 2, text: "前 E = mc^2 后", ranges: [] });
+    expect(highlights.has("mino-search-line")).toBe(true);
+    renderMathElement(formula);
+    expect(formula.querySelector(".katex")).not.toBeNull();
+    FakeResize.last?.fire();
+    expect(highlights.has("mino-search-line")).toBe(true);
+    expect(page.querySelector("[data-mino-search-callout]")).toBeNull();
+    expect(FakeResize.last?.disconnected).toBe(false);
+    const figure = page.createElement("figure");
+    figure.className = "mermaid-block";
+    pre.replaceWith(figure);
+    top = 140;
+    FakeResize.last?.fire();
+    expect(scrollBy).toHaveBeenLastCalledWith(0, 140 - 44);
+    expect(highlights.has("mino-search-line")).toBe(true);
+    expect(page.querySelector("[data-mino-search-callout]")).toBeNull();
     if (original) Range.prototype.getBoundingClientRect = original;
     else Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
   });
@@ -1199,6 +1232,32 @@ describe("revealSearchLine", () => {
     expect(highlights.has("mino-search-line")).toBe(false);
     expect(page.querySelector("[data-mino-search-callout]")?.textContent).toContain("此行在页面上不可见");
     expect(page.querySelector("[data-mino-search-callout]")?.textContent).toContain("E = mc^2");
+    if (original) Range.prototype.getBoundingClientRect = original;
+    else Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
+  });
+
+  it("highlights a sentence whose inline formula is still source after the diagram was replaced", () => {
+    installResize();
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    const highlights = installHighlight();
+    const original = Range.prototype.getBoundingClientRect;
+    Range.prototype.getBoundingClientRect = () => boxAt(80);
+    setPreviewSource(
+      "docs/a.md",
+      '<pre><code class="language-mermaid">A\nB</code></pre><p>能量 <span class="math-inline">E = mc^2</span> 还在</p>',
+    );
+    const page = docOf(
+      '<main id="content"><figure class="mermaid-block"><div>Code</div><div>Preview</div><pre class="mermaid-source"><code>A\nB</code></pre></figure><p>能量 <span class="math-inline">E = mc^2</span> 还在</p></main>',
+    );
+    const loc = { line: 2, text: "能量 E = mc^2 还在", ranges: [[0, 2]] as [number, number][] };
+    expect(locateSearchLine(page, "docs/a.md", loc)).toBeNull();
+    const cleanup = revealSearchLine(page, window, "docs/a.md", loc);
+    expect(cleanup).not.toBeNull();
+    expect(highlights.has("mino-search-line")).toBe(true);
+    const line = highlights.get("mino-search-line") as { ranges: Range[] };
+    expect(line.ranges[0].toString()).toContain("E = mc^2");
+    expect(page.querySelector("[data-mino-search-callout]")).toBeNull();
+    expect(FakeResize.last).not.toBeNull();
     if (original) Range.prototype.getBoundingClientRect = original;
     else Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
   });
