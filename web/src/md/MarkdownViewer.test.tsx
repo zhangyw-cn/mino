@@ -53,6 +53,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  delete (window as PreviewSourceWindow).previewSource;
 });
 
 function dispatchParentMessage(data: unknown) {

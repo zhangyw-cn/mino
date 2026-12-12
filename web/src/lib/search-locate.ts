@@ -260,12 +260,10 @@ function placeLine(html: string, loc: LineLoc): Place | null {
   const host = mathStart.parentElement;
   const math = host?.closest(".math-inline, .math-display") ?? null;
   if (math?.classList.contains("math-inline")) {
-    // 公式在这一行的某个文字节点上，跳过 span 之后对不上那个节点。
-    // 用包住该公式的父元素：留下来的行里有字落在这个父元素中，就是这一行。
-    const block = math.parentElement;
+    // 序号取包含该公式文字的那一行。父元素里还有 <br> 时，不落到后面的行。
     let index = -1;
     runWalker(roots, null, skipShiftBlock, (units, i) => {
-      if (block && units.some((unit) => block.contains(unit.startNode))) index = i;
+      if (units.some((unit) => math.contains(unit.startNode))) index = i;
     });
     if (index >= 0) return { kind: "inline-math", index };
     const n = [...doc.querySelectorAll(".math-inline")].indexOf(math);
@@ -703,9 +701,11 @@ function scrollRangeIntoView(range: Range, win: Window, skipY?: Set<HTMLElement>
   for (const el of ancestors) {
     if (skipY?.has(el)) continue;
     const next = range.getBoundingClientRect();
-    el.scrollTop += next.top - el.getBoundingClientRect().top - SEARCH_SCROLL_MARGIN;
+    const delta = next.top - el.getBoundingClientRect().top - SEARCH_SCROLL_MARGIN;
+    if (delta !== 0) el.scrollTop += delta;
   }
-  win.scrollBy(0, range.getBoundingClientRect().top - SEARCH_SCROLL_MARGIN);
+  const windowDelta = range.getBoundingClientRect().top - SEARCH_SCROLL_MARGIN;
+  if (windowDelta !== 0) win.scrollBy(0, windowDelta);
 }
 
 const MERMAID_WATCH_MARGIN = 400;
@@ -845,12 +845,11 @@ function installStick(
       stop();
     }
   });
-  observer.observe(stickRoot(doc, path));
   try {
+    observer.observe(stickRoot(doc, path));
     if (enhanceSettled(doc, range, win)) stop();
-  } catch (err) {
+  } catch {
     stop();
-    throw err;
   }
   return stop;
 }

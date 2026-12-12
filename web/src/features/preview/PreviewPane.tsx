@@ -208,6 +208,7 @@ export const PreviewPane = forwardRef<PreviewPaneHandle, PreviewPaneProps>(
 
     const locateClearRef = useRef<(() => void) | null>(null);
     const appliedLocateNonce = useRef(0);
+    const appliedLocatePath = useRef("");
 
     useEffect(() => {
       return () => {
@@ -221,13 +222,26 @@ export const PreviewPane = forwardRef<PreviewPaneHandle, PreviewPaneProps>(
       if (!locate) {
         locateClearRef.current?.();
         locateClearRef.current = null;
+        appliedLocatePath.current = "";
         clearPending();
         return;
       }
-      if (displayedPath !== locate.path) return;
+      if (displayedPath !== locate.path) {
+        if (
+          displayedPath !== ""
+          && appliedLocatePath.current !== ""
+          && displayedPath !== appliedLocatePath.current
+        ) {
+          locateClearRef.current?.();
+          locateClearRef.current = null;
+          appliedLocatePath.current = "";
+        }
+        return;
+      }
       if (openGeneration.current !== readyGeneration) return;
       if (appliedLocateNonce.current === locate.nonce) return;
       appliedLocateNonce.current = locate.nonce;
+      appliedLocatePath.current = locate.path;
       locateClearRef.current?.();
       locateClearRef.current = null;
       let doc: Document | null = null;

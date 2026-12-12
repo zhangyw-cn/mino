@@ -281,6 +281,55 @@ describe("PreviewPane", () => {
     spy.mockRestore();
   });
 
+  it("keeps preview-pending until the shown file is the locate target", () => {
+    const signal: PreviewOpenSignal = { path: "hello.html", force: false, nonce: 2 };
+    const view = render(
+      <PreviewPane
+        openSignal={signal}
+        previewWidth="wide"
+        locate={helloLoc}
+        onIframeRef={(node) => {
+          if (node) installPreview(node, "hello.html", "<p>hello</p>");
+        }}
+      />,
+    );
+    expect(view.container.querySelector("iframe")?.className).toContain("preview-pending");
+  });
+
+  it("releases the previous locate when the preview shows another file", () => {
+    const release = vi.fn();
+    vi.spyOn(searchLocate, "revealSearchLine").mockReturnValue(release);
+    const frame: { win: ReturnType<typeof installPreview> | null } = { win: null };
+    const view = render(
+      <PreviewPane
+        openSignal={{ path: "hello.html", force: false, nonce: 2 }}
+        previewWidth="wide"
+        locate={helloLoc}
+        onIframeRef={(node) => {
+          if (node) frame.win = installPreview(node, "hello.html", "<p>hello</p>");
+        }}
+      />,
+    );
+    act(() => {
+      view.container.querySelector("iframe")?.dispatchEvent(new Event("load"));
+    });
+    expect(release).not.toHaveBeenCalled();
+    view.rerender(
+      <PreviewPane
+        openSignal={{ path: "other.html", force: false, nonce: 3 }}
+        previewWidth="wide"
+        locate={helloLoc}
+      />,
+    );
+    expect(view.container.querySelector("iframe")?.className).toContain("preview-pending");
+    if (frame.win) frame.win.location.pathname = "/apps/other.html";
+    act(() => {
+      view.container.querySelector("iframe")?.dispatchEvent(new Event("load"));
+    });
+    expect(release).toHaveBeenCalledTimes(1);
+    vi.restoreAllMocks();
+  });
+
   it("drops preview-pending on html load when there is no locate", () => {
     const signal: PreviewOpenSignal = { path: "hello.html", force: false, nonce: 2 };
     const view = render(

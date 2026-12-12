@@ -152,11 +152,16 @@ function rect(top: number): DOMRect {
 
 class FakeResize {
   static last: FakeResize | null = null;
+  static throwOnObserve = false;
   disconnected = false;
+  target: Element | null = null;
   constructor(private readonly cb: ResizeObserverCallback) {
     FakeResize.last = this;
   }
-  observe() {}
+  observe(target: Element) {
+    this.target = target;
+    if (FakeResize.throwOnObserve) throw new Error("observe");
+  }
   unobserve() {}
   disconnect() {
     this.disconnected = true;
@@ -187,6 +192,9 @@ describe("revealSearchLine", () => {
     delete (window as Window & { Highlight?: unknown }).Highlight;
     delete (window as Window & { CSS?: unknown }).CSS;
     delete (window as Window & { previewSource?: unknown }).previewSource;
+    delete (window as Window & { ResizeObserver?: unknown }).ResizeObserver;
+    FakeResize.throwOnObserve = false;
+    FakeResize.last = null;
   });
 
   function setPreviewSource(path: string, html: string) {
@@ -1018,6 +1026,7 @@ describe("revealSearchLine", () => {
     Range.prototype.getBoundingClientRect = () => boxAt(80);
     revealSearchLine(page, window, "a.html", { line: 1, text: "alpha", ranges: [] });
     expect(highlights.has("mino-search-line")).toBe(true);
+    vi.advanceTimersByTime(1000);
     const figure = page.createElement("figure");
     figure.className = "mermaid-block";
     pre.replaceWith(figure);
@@ -1045,6 +1054,7 @@ describe("revealSearchLine", () => {
     revealSearchLine(page, window, "a.html", { line: 1, text: "E = mc^2", ranges: [] });
     expect(highlights.has("mino-search-line")).toBe(true);
     expect(math?.isConnected).toBe(true);
+    vi.advanceTimersByTime(1000);
     renderMathElement(math as HTMLElement);
     expect(math?.querySelector(".katex")).not.toBeNull();
     expect(math?.isConnected).toBe(true);
@@ -1052,6 +1062,10 @@ describe("revealSearchLine", () => {
     expect(FakeResize.last?.disconnected).toBe(true);
     expect(highlights.has("mino-search-line")).toBe(false);
     expect(page.querySelector("[data-mino-search-callout]")).not.toBeNull();
+    vi.advanceTimersByTime(1599);
+    expect(page.querySelector("[data-mino-search-callout]")).not.toBeNull();
+    vi.advanceTimersByTime(1);
+    expect(page.querySelector("[data-mino-search-callout]")).toBeNull();
     if (original) Range.prototype.getBoundingClientRect = original;
     else Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
   });
@@ -1151,6 +1165,114 @@ describe("revealSearchLine", () => {
     else Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
   });
 
+  it("keeps the highlight when the first stick check throws", () => {
+    installResize();
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    const highlights = installHighlight();
+    const page = docOf("<pre><code>src</code></pre><p>目标</p>");
+    const original = Range.prototype.getBoundingClientRect;
+    Range.prototype.getBoundingClientRect = () => boxAt(80);
+    const query = page.querySelectorAll.bind(page);
+    page.querySelectorAll = ((selector: string) => {
+      if (selector === ".math-inline, .math-display") throw new Error("settled");
+      return query(selector);
+    }) as typeof page.querySelectorAll;
+    const cleanup = revealSearchLine(page, window, "a.html", { line: 1, text: "目标", ranges: [] });
+    expect(cleanup).not.toBeNull();
+    expect(highlights.has("mino-search-line")).toBe(true);
+    expect(FakeResize.last?.disconnected).toBe(true);
+    if (original) Range.prototype.getBoundingClientRect = original;
+    else Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
+  });
+
+  it("keeps the highlight when observe throws", () => {
+    installResize();
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    const highlights = installHighlight();
+    FakeResize.throwOnObserve = true;
+    const page = docOf("<pre><code>src</code></pre><p>目标</p>");
+    const original = Range.prototype.getBoundingClientRect;
+    Range.prototype.getBoundingClientRect = () => boxAt(80);
+    const cleanup = revealSearchLine(page, window, "a.html", { line: 1, text: "目标", ranges: [] });
+    expect(cleanup).not.toBeNull();
+    expect(highlights.has("mino-search-line")).toBe(true);
+    expect(FakeResize.last?.disconnected).toBe(true);
+    if (original) Range.prototype.getBoundingClientRect = original;
+    else Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
+  });
+
+  it("watches the markdown content root and stays while a formula above is unrendered", () => {
+    installResize();
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    installHighlight();
+    const page = docOf('<main id="content"><div class="math-display">E = mc^2</div><p>目标</p></main>');
+    const original = Range.prototype.getBoundingClientRect;
+    Range.prototype.getBoundingClientRect = () => boxAt(80);
+    revealSearchLine(page, window, "docs/a.md", { line: 1, text: "目标", ranges: [] });
+    expect(FakeResize.last?.target).toBe(page.querySelector("#content"));
+    expect(FakeResize.last?.disconnected).toBe(false);
+    if (original) Range.prototype.getBoundingClientRect = original;
+    else Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
+  });
+
+  it("stays while an ordinary code block above the line is unhighlighted", () => {
+    installResize();
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    installHighlight();
+    const page = docOf("<pre><code>src</code></pre><p>目标</p>");
+    const original = Range.prototype.getBoundingClientRect;
+    Range.prototype.getBoundingClientRect = () => boxAt(80);
+    revealSearchLine(page, window, "a.html", { line: 1, text: "目标", ranges: [] });
+    expect(FakeResize.last?.disconnected).toBe(false);
+    if (original) Range.prototype.getBoundingClientRect = original;
+    else Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
+  });
+
+  it("switches to a callout when a formula-only inline line is rendered in place", () => {
+    installResize();
+    vi.useFakeTimers();
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    const highlights = installHighlight();
+    const page = docOf('<pre><code>src</code></pre><p><span class="math-inline">E = mc^2</span></p>');
+    const formula = page.querySelector(".math-inline") as HTMLElement;
+    const original = Range.prototype.getBoundingClientRect;
+    Range.prototype.getBoundingClientRect = () => boxAt(80);
+    revealSearchLine(page, window, "a.html", { line: 1, text: "E = mc^2", ranges: [] });
+    expect(highlights.has("mino-search-line")).toBe(true);
+    renderMathElement(formula);
+    expect(formula.querySelector(".katex")).not.toBeNull();
+    expect(formula.isConnected).toBe(true);
+    FakeResize.last?.fire();
+    expect(FakeResize.last?.disconnected).toBe(true);
+    expect(highlights.has("mino-search-line")).toBe(false);
+    expect(page.querySelector("[data-mino-search-callout]")).not.toBeNull();
+    if (original) Range.prototype.getBoundingClientRect = original;
+    else Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
+  });
+
+  it("does not write a zero scroll delta", () => {
+    const page = docOf("<p>hello world</p>");
+    const scroller = page.createElement("div");
+    const paragraph = page.body.querySelector("p")!;
+    scroller.appendChild(paragraph);
+    page.body.appendChild(scroller);
+    const scrollBy = vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    Object.defineProperty(scroller, "scrollHeight", { value: 800 });
+    Object.defineProperty(scroller, "clientHeight", { value: 100 });
+    vi.spyOn(window, "getComputedStyle").mockImplementation((el) => {
+      const overflowY = el === scroller ? "auto" : "visible";
+      return { overflowY } as CSSStyleDeclaration;
+    });
+    const original = Range.prototype.getBoundingClientRect;
+    Range.prototype.getBoundingClientRect = () => rect(44);
+    scroller.getBoundingClientRect = () => rect(0);
+    revealSearchLine(page, window, "a.html", { line: 0, text: "hello world", ranges: [] });
+    expect(scroller.scrollTop).toBe(0);
+    expect(scrollBy).not.toHaveBeenCalled();
+    if (original) Range.prototype.getBoundingClientRect = original;
+    else Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
+  });
+
   it("does not stick a callout", () => {
     installResize();
     vi.spyOn(window, "scrollBy").mockImplementation(() => {});
@@ -1169,7 +1291,6 @@ describe("revealSearchLine", () => {
     vi.useFakeTimers();
     vi.spyOn(window, "scrollBy").mockImplementation(() => {});
     installHighlight();
-    const restore = mockInsideViewport();
     const page = docOf('<div style="overflow-x:hidden;overflow-y:scroll"><p>横裁</p></div>');
     const boxEl = page.querySelector("div")!;
     stubPairedOverflow(boxEl);
@@ -1194,7 +1315,6 @@ describe("revealSearchLine", () => {
     expect(boxEl.scrollLeft).toBe(0);
     Range.prototype.getClientRects = originalClient;
     Range.prototype.getBoundingClientRect = originalBox;
-    restore();
   });
 
   it("highlights the prose line after a mermaid fence was replaced", () => {
@@ -1287,6 +1407,43 @@ describe("revealSearchLine", () => {
     expect(FakeResize.last).not.toBeNull();
     if (original) Range.prototype.getBoundingClientRect = original;
     else Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
+  });
+
+  it("highlights the formula line when a break follows it in the same paragraph", () => {
+    installResize();
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    const highlights = installHighlight();
+    const original = Range.prototype.getBoundingClientRect;
+    Range.prototype.getBoundingClientRect = () => boxAt(80);
+    setPreviewSource(
+      "docs/a.md",
+      '<pre><code class="language-mermaid">A\nB</code></pre><p>前 <span class="math-inline">E = mc^2</span> 上<br>下句</p>',
+    );
+    const page = docOf(
+      '<main id="content"><figure class="mermaid-block"><div>Code</div><div>Preview</div><pre class="mermaid-source"><code>A\nB</code></pre></figure><p>前 <span class="math-inline">E = mc^2</span> 上<br>下句</p></main>',
+    );
+    const loc = { line: 2, text: "前 E = mc^2 上", ranges: [] as [number, number][] };
+    expect(locateSearchLine(page, "docs/a.md", loc)).toBeNull();
+    const cleanup = revealSearchLine(page, window, "docs/a.md", loc);
+    expect(cleanup).not.toBeNull();
+    expect(highlights.has("mino-search-line")).toBe(true);
+    const line = highlights.get("mino-search-line") as { ranges: Range[] };
+    expect(line.ranges[0].toString()).toContain("E = mc^2");
+    expect(line.ranges[0].toString()).not.toContain("下句");
+    expect(page.querySelector("[data-mino-search-callout]")).toBeNull();
+    if (original) Range.prototype.getBoundingClientRect = original;
+    else Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
+  });
+
+  it("returns null when a mermaid source line no longer matches", () => {
+    const scrollBy = vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    installHighlight();
+    setPreviewSource("docs/a.md", '<pre><code class="language-mermaid">alpha\nbeta</code></pre>');
+    const page = docOf('<main id="content"><pre><code class="language-mermaid">alpha\ngamma</code></pre></main>');
+    const cleanup = revealSearchLine(page, window, "docs/a.md", { line: 1, text: "beta", ranges: [] });
+    expect(cleanup).toBeNull();
+    expect(page.querySelector("[data-mino-search-callout]")).toBeNull();
+    expect(scrollBy).not.toHaveBeenCalled();
   });
 
   it("callouts a prose line whose inline math was rewritten", () => {
