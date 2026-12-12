@@ -264,7 +264,7 @@ function placeLine(html: string, loc: LineLoc): Place | null {
     // 用包住该公式的父元素：留下来的行里有字落在这个父元素中，就是这一行。
     const block = math.parentElement;
     let index = -1;
-    runWalker(roots, null, skipReplacedBlock, (units, i) => {
+    runWalker(roots, null, skipShiftBlock, (units, i) => {
       if (block && units.some((unit) => block.contains(unit.startNode))) index = i;
     });
     if (index >= 0) return { kind: "inline-math", index };

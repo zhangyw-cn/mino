@@ -1262,6 +1262,33 @@ describe("revealSearchLine", () => {
     else Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
   });
 
+  it("highlights the later sentence when a formula-only paragraph precedes it", () => {
+    installResize();
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    const highlights = installHighlight();
+    const original = Range.prototype.getBoundingClientRect;
+    Range.prototype.getBoundingClientRect = () => boxAt(80);
+    setPreviewSource(
+      "docs/a.md",
+      '<pre><code class="language-mermaid">A\nB</code></pre><p><span class="math-inline">x</span></p><p>能量 <span class="math-inline">E = mc^2</span> 还在</p>',
+    );
+    const page = docOf(
+      '<main id="content"><figure class="mermaid-block"><div>Code</div><div>Preview</div><pre class="mermaid-source"><code>A\nB</code></pre></figure><p><span class="math-inline">x</span></p><p>能量 <span class="math-inline">E = mc^2</span> 还在</p></main>',
+    );
+    const loc = { line: 3, text: "能量 E = mc^2 还在", ranges: [] as [number, number][] };
+    expect(locateSearchLine(page, "docs/a.md", loc)).toBeNull();
+    const cleanup = revealSearchLine(page, window, "docs/a.md", loc);
+    expect(cleanup).not.toBeNull();
+    expect(highlights.has("mino-search-line")).toBe(true);
+    const line = highlights.get("mino-search-line") as { ranges: Range[] };
+    expect(line.ranges[0].toString()).toContain("能量");
+    expect(line.ranges[0].toString()).not.toContain("x");
+    expect(page.querySelector("[data-mino-search-callout]")).toBeNull();
+    expect(FakeResize.last).not.toBeNull();
+    if (original) Range.prototype.getBoundingClientRect = original;
+    else Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
+  });
+
   it("callouts a prose line whose inline math was rewritten", () => {
     vi.spyOn(window, "scrollBy").mockImplementation(() => {});
     const highlights = installHighlight();
