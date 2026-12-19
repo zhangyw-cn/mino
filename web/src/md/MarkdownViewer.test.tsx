@@ -284,6 +284,31 @@ describe("MarkdownViewer", () => {
     });
   });
 
+  it("keeps front matter out of the outline", async () => {
+    const html = [
+      '<div class="frontmatter"><dl class="frontmatter-fields">',
+      '<div class="frontmatter-field"><dt class="frontmatter-key">title</dt><dd class="frontmatter-value">我的笔记</dd></div>',
+      '<div class="frontmatter-field"><dt class="frontmatter-key">tags</dt><dd class="frontmatter-value"><span class="frontmatter-tag">sre</span></dd></div>',
+      "</dl></div>",
+      "<h1>Body Title</h1>",
+    ].join("");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(html, { status: 200, headers: { "Content-Type": "text/html" } }),
+      ),
+    );
+    const view = render(<MarkdownViewer initialPath="docs/frontmatter.md" />);
+    await waitFor(() => {
+      const content = view.container.querySelector("#content");
+      expect(content?.querySelector(".frontmatter")?.textContent).toContain("我的笔记");
+      expect(content?.querySelector(".frontmatter-tag")?.textContent).toBe("sre");
+      expect(content?.querySelectorAll("h1, h2, h3").length).toBe(1);
+      const links = Array.from(view.container.querySelectorAll("#toc-nav a.toc-link"));
+      expect(links.map((a) => a.textContent?.trim())).toEqual(["Body Title"]);
+    });
+  });
+
   it("keeps the previous body until reload enhancement finishes", async () => {
     const postMessage = vi.fn();
     vi.stubGlobal("parent", { postMessage });

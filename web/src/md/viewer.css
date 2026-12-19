@@ -175,6 +175,55 @@ html[data-md-width="full"] .markdown-body {
   border: 0;
 }
 
+.markdown-body .frontmatter {
+  margin: 0 0 var(--mino-space-5);
+  padding: var(--mino-space-3) var(--mino-space-4);
+  border: 1px solid var(--mino-border-muted);
+  border-radius: var(--mino-radius-control);
+  background: var(--mino-bg-subtle);
+}
+.markdown-body .frontmatter-fields {
+  display: grid;
+  gap: var(--mino-space-1);
+  margin: 0;
+}
+.markdown-body .frontmatter-field {
+  display: grid;
+  grid-template-columns: minmax(4rem, max-content) minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--mino-space-3);
+}
+.markdown-body .frontmatter-key {
+  color: var(--mino-fg-muted);
+  font-size: var(--mino-text-ui);
+}
+.markdown-body .frontmatter-value {
+  margin: 0;
+  min-width: 0;
+  color: var(--mino-fg);
+  font-size: var(--mino-text-prose);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.markdown-body .frontmatter-tag {
+  display: inline-block;
+  margin: 0 var(--mino-space-1) var(--mino-space-1) 0;
+  padding: 0 var(--mino-space-2);
+  border: 1px solid var(--mino-border-muted);
+  border-radius: var(--mino-radius-control);
+  background: var(--mino-bg-canvas);
+  color: var(--mino-fg);
+  font-size: var(--mino-text-ui);
+}
+.markdown-body .frontmatter-nested {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: var(--mino-text-ui);
+  white-space: pre-wrap;
+}
+
 .markdown-body table {
   width: 100%;
   overflow: auto;
