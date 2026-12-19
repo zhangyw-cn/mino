@@ -99,10 +99,15 @@ func parseFrontMatter(text string) (*yaml.Node, bool) {
 	return resolved, true
 }
 
+// maxResolvedNodes bounds alias and merge expansion so a small alias graph
+// cannot make resolution or the final yaml.Marshal blow up exponentially.
+const maxResolvedNodes = 10000
+
 // yamlResolver expands aliases and merge keys into standalone nodes. It also
 // clears anchors so marshaled values never contain anchor or alias syntax.
 type yamlResolver struct {
 	visiting map[*yaml.Node]bool
+	resolved int
 }
 
 func resolveYAMLNode(node *yaml.Node) (*yaml.Node, bool) {
@@ -125,6 +130,10 @@ func (r *yamlResolver) resolve(node *yaml.Node) (*yaml.Node, bool) {
 	}
 	r.visiting[node] = true
 	defer delete(r.visiting, node)
+	if r.resolved >= maxResolvedNodes {
+		return nil, false
+	}
+	r.resolved++
 
 	switch node.Kind {
 	case yaml.ScalarNode:

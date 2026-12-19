@@ -1,6 +1,7 @@
 package prerender_test
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -226,6 +227,30 @@ func TestMarkdownRendererFrontMatterCyclicAliasFallsBack(t *testing.T) {
 	}
 	if strings.Contains(html, `class="frontmatter"`) {
 		t.Fatalf("unexpected card: %s", html)
+	}
+	if !strings.Contains(html, "<h1") || !strings.Contains(html, "Body") {
+		t.Fatalf("body not rendered from source: %s", html)
+	}
+}
+
+func TestMarkdownRendererFrontMatterAliasBombFallsBack(t *testing.T) {
+	r := prerender.NewMarkdownRenderer()
+	var b strings.Builder
+	b.WriteString("---\na: &a [x]\n")
+	prev := byte('a')
+	for i := 1; i < 14; i++ {
+		name := byte('a' + i)
+		fmt.Fprintf(&b, "%c: &%c [*%c, *%c]\n", name, name, prev, prev)
+		prev = name
+	}
+	b.WriteString("---\n# Body\n")
+
+	html, err := r.Render([]byte(b.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(html, `class="frontmatter"`) {
+		t.Fatalf("unexpected card from alias bomb (output length %d)", len(html))
 	}
 	if !strings.Contains(html, "<h1") || !strings.Contains(html, "Body") {
 		t.Fatalf("body not rendered from source: %s", html)
