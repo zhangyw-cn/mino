@@ -34,7 +34,7 @@ func NewMarkdownRenderer() *MarkdownRenderer {
 	return &MarkdownRenderer{md: md, policy: p}
 }
 
-func (m *MarkdownRenderer) ID() string { return "markdown-gfm-v3" }
+func (m *MarkdownRenderer) ID() string { return "markdown-gfm-v4" }
 
 func (m *MarkdownRenderer) CanHandle(rel string) bool { return catalog.IsMarkdown(rel) }
 

@@ -9,7 +9,7 @@ import (
 
 func TestMarkdownRendererGFMAndCode(t *testing.T) {
 	r := prerender.NewMarkdownRenderer()
-	if r.ID() != "markdown-gfm-v3" {
+	if r.ID() != "markdown-gfm-v4" {
 		t.Fatalf("id %q", r.ID())
 	}
 	if !r.CanHandle("docs/a.md") || r.CanHandle("a.html") {

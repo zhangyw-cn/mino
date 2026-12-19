@@ -144,7 +144,7 @@ func TestServiceHTMLRerendersOnRendererMismatch(t *testing.T) {
 		t.Fatalf("html = %q, want re-render", html)
 	}
 	_, meta, ok, _ := cache.Load("docs/sample.md")
-	if !ok || meta.Renderer != "markdown-gfm-v3" {
+	if !ok || meta.Renderer != "markdown-gfm-v4" {
 		t.Fatalf("meta = %+v ok=%v", meta, ok)
 	}
 }
@@ -154,7 +154,7 @@ func TestServiceHTMLServesFreshCache(t *testing.T) {
 	cache := prerender.NewCache(root)
 	src, _ := os.ReadFile(filepath.Join(root, "docs", "sample.md"))
 	info, _ := os.Stat(filepath.Join(root, "docs", "sample.md"))
-	if err := cache.Store("docs/sample.md", "markdown-gfm-v3", info, src, "<p>from-cache</p>"); err != nil {
+	if err := cache.Store("docs/sample.md", "markdown-gfm-v4", info, src, "<p>from-cache</p>"); err != nil {
 		t.Fatal(err)
 	}
 	html, err := svc.HTML("docs/sample.md")
@@ -354,7 +354,7 @@ func fileExists(p string) bool {
 
 func TestRendererID(t *testing.T) {
 	_, _, svc := newTestService(t)
-	if got := svc.RendererID("docs/sample.md"); got != "markdown-gfm-v3" {
+	if got := svc.RendererID("docs/sample.md"); got != "markdown-gfm-v4" {
 		t.Fatalf("RendererID = %q", got)
 	}
 	if got := svc.RendererID("docs/page.html"); got != "" {
