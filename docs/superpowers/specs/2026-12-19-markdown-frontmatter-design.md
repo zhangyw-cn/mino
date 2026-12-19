@@ -1,7 +1,7 @@
 # Markdown 预览：front matter 显示为元数据卡片
 
 **Date:** 2026-12-19
-**Status:** Proposed
+**Status:** Approved
 **Scope:** 文件开头由 `---` 包起来的 YAML front matter，在 Markdown 预览里显示成正文上方的一块元数据卡片。标题、标签和其他字段都显示，样式与正文区分。只做展示，不改文件，不改 HTML 预览。
 
 ## Problem
