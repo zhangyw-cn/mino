@@ -39,10 +39,18 @@ func (m *MarkdownRenderer) ID() string { return "markdown-gfm-v3" }
 func (m *MarkdownRenderer) CanHandle(rel string) bool { return catalog.IsMarkdown(rel) }
 
 func (m *MarkdownRenderer) Render(src []byte) (string, error) {
-	pre := PreprocessMath(string(src))
+	source := string(src)
+	root, body, ok := splitFrontMatter(source)
+	card := ""
+	if !ok {
+		body = source
+	} else if root != nil {
+		card = renderFrontMatter(root)
+	}
+	pre := PreprocessMath(body)
 	var buf bytes.Buffer
 	if err := m.md.Convert([]byte(pre), &buf); err != nil {
 		return "", err
 	}
-	return m.policy.Sanitize(buf.String()), nil
+	return m.policy.Sanitize(card + buf.String()), nil
 }

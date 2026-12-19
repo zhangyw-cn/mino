@@ -10,6 +10,7 @@ require (
 	github.com/yuin/goldmark v1.7.8
 	golang.org/x/net v0.26.0
 	golang.org/x/sys v0.21.0
+	gopkg.in/yaml.v3 v3.0.1
 )
 
 require (
