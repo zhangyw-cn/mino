@@ -303,10 +303,68 @@ describe("MarkdownViewer", () => {
       const content = view.container.querySelector("#content");
       expect(content?.querySelector(".frontmatter")?.textContent).toContain("我的笔记");
       expect(content?.querySelector(".frontmatter-tag")?.textContent).toBe("sre");
-      expect(content?.querySelectorAll("h1, h2, h3").length).toBe(1);
+      expect(
+        content?.querySelector(".frontmatter")?.querySelectorAll("h1, h2, h3").length,
+      ).toBe(0);
       const links = Array.from(view.container.querySelectorAll("#toc-nav a.toc-link"));
       expect(links.map((a) => a.textContent?.trim())).toEqual(["Body Title"]);
     });
+  });
+
+  it("does not enhance front matter content", async () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+      frames.push(cb);
+      return frames.length;
+    });
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+    const postMessage = vi.fn();
+    vi.stubGlobal("parent", { postMessage });
+    const html = [
+      '<div class="frontmatter"><dl class="frontmatter-fields">',
+      '<div class="frontmatter-field"><dt class="frontmatter-key">title</dt><dd class="frontmatter-value">$x$</dd></div>',
+      '<div class="frontmatter-field"><dt class="frontmatter-key">diagram</dt><dd class="frontmatter-value"><pre class="frontmatter-nested">graph TD\nA--&gt;B</pre></dd></div>',
+      "</dl></div>",
+      '<p>Body math <span class="math-inline">y</span></p>',
+      '<pre><code class="language-js">const n = 1;</code></pre>',
+      '<pre><code class="language-mermaid">graph TD\nB--&gt;C</code></pre>',
+    ].join("");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(html, { status: 200, headers: { "Content-Type": "text/html" } }),
+      ),
+    );
+    const view = render(<MarkdownViewer initialPath="docs/frontmatter.md" />);
+    await waitFor(() => {
+      expect(postMessage).toHaveBeenCalledWith(
+        previewReadyMessage("docs/frontmatter.md"),
+        window.location.origin,
+      );
+    });
+
+    const content = view.container.querySelector("#content") as HTMLElement;
+    const card = content.querySelector(".frontmatter") as HTMLElement;
+    expect(card.textContent).toContain("$x$");
+    expect(card.textContent).toContain("graph TD");
+
+    const first = frames.splice(0, frames.length);
+    for (const cb of first) cb(0);
+    await waitFor(() => expect(viewportApi.observeMermaidFences).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(frames.length).toBeGreaterThan(0));
+    const second = frames.splice(0, frames.length);
+    for (const cb of second) cb(0);
+
+    await waitFor(() => {
+      expect(content.querySelector(".katex")).toBeTruthy();
+      expect(content.querySelector("code.hljs")).toBeTruthy();
+    });
+    expect(card.querySelector(".katex")).toBeNull();
+    expect(card.querySelector("code.hljs")).toBeNull();
+    expect(card.querySelectorAll('[class*="mermaid"]').length).toBe(0);
+    expect(content.querySelector("code.language-mermaid")).toBeTruthy();
+    expect(card.textContent).toContain("$x$");
+    expect(card.textContent).toContain("graph TD");
   });
 
   it("keeps the previous body until reload enhancement finishes", async () => {

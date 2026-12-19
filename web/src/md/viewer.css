@@ -189,13 +189,16 @@ html[data-md-width="full"] .markdown-body {
 }
 .markdown-body .frontmatter-field {
   display: grid;
-  grid-template-columns: minmax(4rem, max-content) minmax(0, 1fr);
+  grid-template-columns: minmax(4rem, 12rem) minmax(0, 1fr);
   align-items: baseline;
   gap: var(--mino-space-3);
 }
 .markdown-body .frontmatter-key {
   color: var(--mino-fg-muted);
   font-size: var(--mino-text-ui);
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 .markdown-body .frontmatter-value {
   margin: 0;

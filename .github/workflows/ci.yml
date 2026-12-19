@@ -25,5 +25,15 @@ jobs:
         working-directory: web
         run: npm ci && npm run build && npm test
 
+      - name: Check embedded UI is up to date
+        run: |
+          status=$(git status --porcelain -- internal/ui)
+          if [ -n "$status" ]; then
+            echo "$status"
+            git diff -- internal/ui
+            echo "::error::Embedded UI is out of date. Run 'cd web && npm run build' and commit the result."
+            exit 1
+          fi
+
       - name: Go tests
         run: go test ./... -count=1
