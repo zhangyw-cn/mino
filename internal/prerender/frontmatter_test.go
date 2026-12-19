@@ -9,6 +9,34 @@ import (
 	"github.com/zhangyw-cn/mino/internal/prerender"
 )
 
+func frontMatterCard(t *testing.T, html string) string {
+	t.Helper()
+	start := strings.Index(html, `<div class="frontmatter">`)
+	if start < 0 {
+		t.Fatalf("missing front matter card: %s", html)
+	}
+	end := strings.Index(html[start:], `</dl></div>`)
+	if end < 0 {
+		t.Fatalf("unterminated front matter card: %s", html)
+	}
+	return html[start : start+end+len(`</dl></div>`)]
+}
+
+func frontMatterValue(t *testing.T, card, key string) string {
+	t.Helper()
+	marker := `<dt class="frontmatter-key">` + key + `</dt><dd class="frontmatter-value">`
+	start := strings.Index(card, marker)
+	if start < 0 {
+		t.Fatalf("missing field %q in card: %s", key, card)
+	}
+	start += len(marker)
+	end := strings.Index(card[start:], `</dd>`)
+	if end < 0 {
+		t.Fatalf("unterminated field %q in card: %s", key, card)
+	}
+	return card[start : start+end]
+}
+
 func TestMarkdownRendererFrontMatterCard(t *testing.T) {
 	r := prerender.NewMarkdownRenderer()
 	src := "---\n" +
@@ -42,17 +70,44 @@ func TestMarkdownRendererFrontMatterCard(t *testing.T) {
 	}
 }
 
-func TestMarkdownRendererFrontMatterEmpty(t *testing.T) {
+func TestMarkdownRendererFrontMatterEmptyForms(t *testing.T) {
 	r := prerender.NewMarkdownRenderer()
-	html, err := r.Render([]byte("---\n---\n# Hi\n"))
+	cases := []struct{ name, src string }{
+		{"empty block", "---\n---\n# Hi\n"},
+		{"comment only", "---\n# only a comment\n---\n# Hi\n"},
+		{"empty mapping", "---\n{}\n---\n# Hi\n"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			html, err := r.Render([]byte(tc.src))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(html, "frontmatter") || strings.Contains(html, "only a comment") ||
+				strings.Contains(html, "<hr") || strings.Contains(html, "<h2") {
+				t.Fatalf("empty front matter left output: %s", html)
+			}
+			if !strings.Contains(html, "<h1") {
+				t.Fatalf("body lost: %s", html)
+			}
+		})
+	}
+}
+
+func TestMarkdownRendererFrontMatterMultiDocumentFallsBack(t *testing.T) {
+	r := prerender.NewMarkdownRenderer()
+	src := "---\ntitle: x\n...\nSome text\n---\n# Body\n\nBody paragraph\n"
+	html, err := r.Render([]byte(src))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(html, "frontmatter") || strings.Contains(html, "<hr") || strings.Contains(html, "<h2") {
-		t.Fatalf("empty front matter left output: %s", html)
+	if strings.Contains(html, `class="frontmatter"`) {
+		t.Fatalf("unexpected card: %s", html)
 	}
-	if !strings.Contains(html, "<h1") {
-		t.Fatalf("body lost: %s", html)
+	for _, want := range []string{"Some text", "Body paragraph", "<h1"} {
+		if !strings.Contains(html, want) {
+			t.Fatalf("missing %q in fallback output: %s", want, html)
+		}
 	}
 }
 
@@ -77,6 +132,103 @@ func TestMarkdownRendererFrontMatterFallback(t *testing.T) {
 				t.Fatalf("source not rendered as markdown: %s", html)
 			}
 		})
+	}
+}
+
+func TestMarkdownRendererFrontMatterAliasesAndMergeKeys(t *testing.T) {
+	r := prerender.NewMarkdownRenderer()
+	cases := []struct {
+		name  string
+		src   string
+		check func(t *testing.T, card string)
+	}{
+		{
+			name: "scalar alias",
+			src:  "---\ntitle: &title Aliased Title\ncopy: *title\n---\nBody\n",
+			check: func(t *testing.T, card string) {
+				for _, key := range []string{"title", "copy"} {
+					if got := frontMatterValue(t, card, key); got != "Aliased Title" {
+						t.Fatalf("%s = %q, want %q", key, got, "Aliased Title")
+					}
+				}
+			},
+		},
+		{
+			name: "sequence alias tags",
+			src:  "---\ntags: &tags\n  - sre\n  - oncall\ncopy: *tags\n---\nBody\n",
+			check: func(t *testing.T, card string) {
+				want := `<span class="frontmatter-tag">sre</span> <span class="frontmatter-tag">oncall</span>`
+				for _, key := range []string{"tags", "copy"} {
+					if got := frontMatterValue(t, card, key); got != want {
+						t.Fatalf("%s = %q, want %q", key, got, want)
+					}
+				}
+			},
+		},
+		{
+			name: "mapping merge with explicit override",
+			src: "---\nbase: &base\n  owner: alice\n  role: editor\n  team: core\n" +
+				"override:\n  <<: *base\n  role: admin\n---\nBody\n",
+			check: func(t *testing.T, card string) {
+				got := frontMatterValue(t, card, "override")
+				for _, want := range []string{"owner: alice", "role: admin", "team: core"} {
+					if !strings.Contains(got, want) {
+						t.Fatalf("override %q missing from %q", want, got)
+					}
+				}
+				if strings.Contains(got, "role: editor") {
+					t.Fatalf("merged value overrode explicit key: %q", got)
+				}
+			},
+		},
+		{
+			name: "sequence of mapping merges earlier wins",
+			src: "---\nfirst: &first\n  owner: alice\n  team: core\n" +
+				"second: &second\n  owner: bob\n  region: eu\n  team: docs\n" +
+				"merged:\n  <<: [*first, *second]\n---\nBody\n",
+			check: func(t *testing.T, card string) {
+				got := frontMatterValue(t, card, "merged")
+				for _, want := range []string{"owner: alice", "team: core", "region: eu"} {
+					if !strings.Contains(got, want) {
+						t.Fatalf("merged %q missing from %q", want, got)
+					}
+				}
+				for _, bad := range []string{"owner: bob", "team: docs"} {
+					if strings.Contains(got, bad) {
+						t.Fatalf("later merge source overrode earlier source: %q", got)
+					}
+				}
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			html, err := r.Render([]byte(tc.src))
+			if err != nil {
+				t.Fatal(err)
+			}
+			card := frontMatterCard(t, html)
+			tc.check(t, card)
+			for _, artifact := range []string{"!!merge", "<<", "&", "*"} {
+				if strings.Contains(card, artifact) {
+					t.Fatalf("YAML %q artifact remained in card: %s", artifact, card)
+				}
+			}
+		})
+	}
+}
+
+func TestMarkdownRendererFrontMatterCyclicAliasFallsBack(t *testing.T) {
+	r := prerender.NewMarkdownRenderer()
+	html, err := r.Render([]byte("---\na: &a [*a]\n---\n# Body\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(html, `class="frontmatter"`) {
+		t.Fatalf("unexpected card: %s", html)
+	}
+	if !strings.Contains(html, "<h1") || !strings.Contains(html, "Body") {
+		t.Fatalf("body not rendered from source: %s", html)
 	}
 }
 
@@ -188,7 +340,10 @@ func TestMarkdownRendererFrontMatterEdgeCases(t *testing.T) {
 		}
 	})
 	t.Run("null and non-string scalars", func(t *testing.T) {
-		html, err := r.Render([]byte("---\ncount: 2\nready: true\nempty:\n---\nBody\n"))
+		src := "---\ncount: 2\nready: true\nempty:\n" +
+			"explicit_null: null\nexplicit_tilde: ~\n" +
+			"null_items:\n  - ~\n  - null\n---\nBody\n"
+		html, err := r.Render([]byte(src))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -196,10 +351,50 @@ func TestMarkdownRendererFrontMatterEdgeCases(t *testing.T) {
 			`<dt class="frontmatter-key">count</dt><dd class="frontmatter-value">2</dd>`,
 			`<dt class="frontmatter-key">ready</dt><dd class="frontmatter-value">true</dd>`,
 			`<dt class="frontmatter-key">empty</dt><dd class="frontmatter-value"></dd>`,
+			`<dt class="frontmatter-key">explicit_null</dt><dd class="frontmatter-value">null</dd>`,
+			`<dt class="frontmatter-key">explicit_tilde</dt><dd class="frontmatter-value">~</dd>`,
+			`<dt class="frontmatter-key">null_items</dt><dd class="frontmatter-value"><span class="frontmatter-tag">~</span> <span class="frontmatter-tag">null</span></dd>`,
 		} {
 			if !strings.Contains(html, want) {
 				t.Fatalf("missing %q in %s", want, html)
 			}
+		}
+	})
+	t.Run("top level null is an empty block", func(t *testing.T) {
+		for _, block := range []string{"null", "~", "!!null"} {
+			src := "---\n" + block + "\n---\n# Body\n"
+			html, err := r.Render([]byte(src))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(html, `class="frontmatter"`) || strings.Contains(html, "<hr") {
+				t.Fatalf("top level %s left output: %s", block, html)
+			}
+			if !strings.Contains(html, "<h1") {
+				t.Fatalf("body lost for top level %s: %s", block, html)
+			}
+		}
+	})
+	t.Run("nested wrappers and complex key", func(t *testing.T) {
+		src := "---\n" +
+			"description: |\n  line one\n  line two\n" +
+			"items:\n  - name: a\n    value: 1\n" +
+			"? {x: 1}\n: value\n" +
+			"---\nBody\n"
+		html, err := r.Render([]byte(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		card := frontMatterCard(t, html)
+		for _, key := range []string{"description", "items"} {
+			got := frontMatterValue(t, card, key)
+			if !strings.HasPrefix(got, `<pre class="frontmatter-nested">`) ||
+				!strings.HasSuffix(got, `</pre>`) {
+				t.Fatalf("%s not wrapped as nested pre: %q", key, got)
+			}
+		}
+		if !strings.Contains(card, `<dt class="frontmatter-key">{x: 1}</dt><dd class="frontmatter-value">value</dd>`) {
+			t.Fatalf("complex key not rendered in dt: %s", card)
 		}
 	})
 }

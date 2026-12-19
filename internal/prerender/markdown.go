@@ -45,7 +45,12 @@ func (m *MarkdownRenderer) Render(src []byte) (string, error) {
 	if !ok {
 		body = source
 	} else if root != nil {
-		card = renderFrontMatter(root)
+		var rendered bool
+		card, rendered = renderFrontMatter(root)
+		if !rendered {
+			body = source
+			card = ""
+		}
 	}
 	pre := PreprocessMath(body)
 	var buf bytes.Buffer
