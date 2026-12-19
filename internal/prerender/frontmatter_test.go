@@ -1,9 +1,11 @@
 package prerender_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/zhangyw-cn/mino/internal/fulltext"
 	"github.com/zhangyw-cn/mino/internal/prerender"
 )
 
@@ -23,7 +25,7 @@ func TestMarkdownRendererFrontMatterCard(t *testing.T) {
 	for _, want := range []string{
 		`<div class="frontmatter">`,
 		`<dt class="frontmatter-key">title</dt><dd class="frontmatter-value">我的笔记</dd>`,
-		`<span class="frontmatter-tag">sre</span><span class="frontmatter-tag">值班</span>`,
+		`<span class="frontmatter-tag">sre</span> <span class="frontmatter-tag">值班</span>`,
 		`<dt class="frontmatter-key">draft</dt><dd class="frontmatter-value">false</dd>`,
 		`<dt class="frontmatter-key">meta</dt>`,
 		`<pre class="frontmatter-nested">author: me`,
@@ -118,6 +120,29 @@ func TestMarkdownRendererFrontMatterNotMath(t *testing.T) {
 	}
 	if !strings.Contains(html, `<span class="math-inline">y</span>`) {
 		t.Fatalf("body math lost: %s", html)
+	}
+}
+
+func TestMarkdownRendererFrontMatterTagsSearchable(t *testing.T) {
+	r := prerender.NewMarkdownRenderer()
+	html, err := r.Render([]byte("---\ntags:\n  - alpha\n  - beta\n---\nBody\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := fulltext.Extract([]byte(html))
+	if !slices.Contains(lines, "alpha beta") {
+		t.Fatalf("tags not separated in search text: lines=%q html=%s", lines, html)
+	}
+	if slices.Contains(lines, "alphabeta") {
+		t.Fatalf("tags merged in search text: lines=%q", lines)
+	}
+
+	html, err = r.Render([]byte("---\ntags:\n  - alpha\n---\nBody\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(html, `<dd class="frontmatter-value"><span class="frontmatter-tag">alpha</span></dd>`) {
+		t.Fatalf("single tag has stray space: %s", html)
 	}
 }
 

@@ -18,7 +18,7 @@
 - 空块（含只有注释的块）去掉，不生成卡片；YAML 报错、顶层不是映射、没有闭合行：整篇源文件按原样走普通 Markdown。
 - 字段按文件顺序、键名照原样。标量显示文本；纯标量数组的每项显示成 `<span class="frontmatter-tag">` 胶囊；映射、含非标量项的数组、多行标量用 `<pre class="frontmatter-nested">` 显示 YAML 文本。空值仍保留字段行，值为空。
 - 卡片 HTML 不产生 `h1`–`h6`、不参与 `PreprocessMath`。值是文本，全部经 `escapeHTML` 转义，再走现有 bluemonday 清洗。
-- 卡片标记：`div.frontmatter` > `dl.frontmatter-fields` > `div.frontmatter-field` > `dt.frontmatter-key` + `dd.frontmatter-value`；胶囊是 `span.frontmatter-tag`，嵌套是 `pre.frontmatter-nested`。标签间不加空白字符。
+- 卡片标记：`div.frontmatter` > `dl.frontmatter-fields` > `div.frontmatter-field` > `dt.frontmatter-key` + `dd.frontmatter-value`；胶囊是 `span.frontmatter-tag`，嵌套是 `pre.frontmatter-nested`。相邻胶囊之间用一个空格分隔。
 - 可见元数据被全文搜索索引；不改 `internal/fulltext`。大纲只取 `h1`–`h3`。
 - `viewer.css` 只用语义 token，不写颜色字面量（`web/src/styles/no-raw-color.test.ts` 会拦）。界面文案用简体中文，README 用英文。
 
@@ -88,7 +88,7 @@ func TestMarkdownRendererFrontMatterCard(t *testing.T) {
 	for _, want := range []string{
 		`<div class="frontmatter">`,
 		`<dt class="frontmatter-key">title</dt><dd class="frontmatter-value">我的笔记</dd>`,
-		`<span class="frontmatter-tag">sre</span><span class="frontmatter-tag">值班</span>`,
+		`<span class="frontmatter-tag">sre</span> <span class="frontmatter-tag">值班</span>`,
 		`<dt class="frontmatter-key">draft</dt><dd class="frontmatter-value">false</dd>`,
 		`<dt class="frontmatter-key">meta</dt>`,
 		`<pre class="frontmatter-nested">author: me`,
@@ -277,7 +277,7 @@ func renderFrontMatter(root *yaml.Node) string
 - 打开行和闭合行都是**行首没有空白**、去掉行尾空格、tab、`\r` 后等于 `---` 的行。打开行允许在 UTF-8 BOM 之后。闭合行必须出现在打开行之后；它后面第一个换行之后是 `body`。找不到闭合行返回 `ok=false`。
 - 用 `yaml.Unmarshal` 读进 `yaml.Node`。没有内容、只有注释、顶层 `!!null` 视为空块（`root=nil`、`ok=true`）；报错或顶层不是 `MappingNode` 返回 `ok=false`。
 - `frontMatterField` 的 `key` 取键节点文本；非标量键用 `strings.TrimSpace(string(yaml.Marshal(node)))`。值：`SequenceNode` 且所有子节点都是 `ScalarNode` → `chips=true`、`values` 为各项 `Value`（空项是空字符串）；`MappingNode`、含非标量项的 `SequenceNode`、或含换行的标量 → `nested=true`、`text=strings.TrimSpace(string(yaml.Marshal(value)))`；其余标量 → `text=value.Value`（null 也是空字符串）。
-- `renderFrontMatter` 的每个字段输出 `<div class="frontmatter-field"><dt class="frontmatter-key">KEY</dt><dd class="frontmatter-value">VALUE</dd></div>`；`chips` 时 VALUE 是相邻的 `<span class="frontmatter-tag">…</span>`，`nested` 时是 `<pre class="frontmatter-nested">…</pre>`，其余是转义文本。外层是 `<div class="frontmatter"><dl class="frontmatter-fields">…</dl></div>`。所有文本（含键）经 `escapeHTML`。没有字段返回 `""`。
+- `renderFrontMatter` 的每个字段输出 `<div class="frontmatter-field"><dt class="frontmatter-key">KEY</dt><dd class="frontmatter-value">VALUE</dd></div>`；`chips` 时 VALUE 是以单个空格分隔的 `<span class="frontmatter-tag">…</span>`，`nested` 时是 `<pre class="frontmatter-nested">…</pre>`，其余是转义文本。外层是 `<div class="frontmatter"><dl class="frontmatter-fields">…</dl></div>`。所有文本（含键）经 `escapeHTML`。没有字段返回 `""`。
 
 修改 `internal/prerender/markdown.go` 的 `Render`：
 

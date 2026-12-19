@@ -97,7 +97,10 @@ func renderFrontMatter(root *yaml.Node) string {
 		b.WriteString(`</dt><dd class="frontmatter-value">`)
 		switch {
 		case field.chips:
-			for _, value := range field.values {
+			for i, value := range field.values {
+				if i > 0 {
+					b.WriteByte(' ')
+				}
 				b.WriteString(`<span class="frontmatter-tag">`)
 				b.WriteString(escapeHTML(value))
 				b.WriteString(`</span>`)
