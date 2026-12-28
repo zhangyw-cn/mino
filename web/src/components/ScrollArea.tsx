@@ -46,6 +46,7 @@ export function ScrollArea({
 }: ScrollAreaProps) {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<ScrollElement | null>(null);
+  const thumbRef = useRef<HTMLDivElement>(null);
   const hoveredRef = useRef(false);
   const dragRef = useRef<DragState | null>(null);
   const hideTimerRef = useRef<number | null>(null);
@@ -112,10 +113,20 @@ export function ScrollArea({
     });
   }, [measure]);
 
-  const onThumbPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0) return;
+  const onWrapperPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0 || dragRef.current || !shown) return;
+    const thumb = thumbRef.current;
     const scroll = scrollRef.current;
-    if (!scroll) return;
+    if (!thumb || !scroll) return;
+    const rect = thumb.getBoundingClientRect();
+    if (
+      event.clientX < rect.left ||
+      event.clientX > rect.right ||
+      event.clientY < rect.top ||
+      event.clientY > rect.bottom
+    ) {
+      return;
+    }
     event.preventDefault();
     dragRef.current = {
       pointerId: event.pointerId,
@@ -127,7 +138,7 @@ export function ScrollArea({
     setShown(true);
   };
 
-  const onThumbPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+  const onWrapperPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     const drag = dragRef.current;
     const scroll = scrollRef.current;
     if (!drag || !scroll || event.pointerId !== drag.pointerId) return;
@@ -144,7 +155,7 @@ export function ScrollArea({
     setShown(true);
   };
 
-  const onThumbPointerEnd = (event: ReactPointerEvent<HTMLDivElement>) => {
+  const onWrapperPointerEnd = (event: ReactPointerEvent<HTMLDivElement>) => {
     const drag = dragRef.current;
     if (!drag || event.pointerId !== drag.pointerId) return;
     dragRef.current = null;
@@ -218,7 +229,7 @@ export function ScrollArea({
     [clearHideTimer],
   );
 
-  const wrapperClasses = wrapperClassName ? `relative ${wrapperClassName}` : "relative";
+  const wrapperClasses = wrapperClassName ? `group relative ${wrapperClassName}` : "group relative";
   const scrollClasses = className
     ? `mino-scrollbar-hidden ${className}`
     : "mino-scrollbar-hidden";
@@ -233,18 +244,15 @@ export function ScrollArea({
       }`}
     >
       <div
+        ref={thumbRef}
         data-mino-scrollbar-thumb=""
-        className={`group absolute top-0 right-0 w-3 touch-none ${
-          shown ? "pointer-events-auto" : "pointer-events-none"
+        className={`pointer-events-none absolute top-0 right-0 w-3 touch-none ${
+          shown ? "pointer-coarse:pointer-events-auto" : ""
         }`}
         style={{
           height: `${geometry.height}px`,
           transform: `translateY(${geometry.top}px)`,
         }}
-        onPointerDown={onThumbPointerDown}
-        onPointerMove={onThumbPointerMove}
-        onPointerUp={onThumbPointerEnd}
-        onPointerCancel={onThumbPointerEnd}
       >
         <div
           aria-hidden="true"
@@ -256,7 +264,14 @@ export function ScrollArea({
 
   if (as === "ul") {
     return (
-      <div ref={wrapperRef} className={wrapperClasses}>
+      <div
+        ref={wrapperRef}
+        className={wrapperClasses}
+        onPointerDown={onWrapperPointerDown}
+        onPointerMove={onWrapperPointerMove}
+        onPointerUp={onWrapperPointerEnd}
+        onPointerCancel={onWrapperPointerEnd}
+      >
         <ul {...(rest as ComponentPropsWithoutRef<"ul">)} ref={setScrollRef} className={scrollClasses}>
           {children}
         </ul>
@@ -266,7 +281,14 @@ export function ScrollArea({
   }
 
   return (
-    <div ref={wrapperRef} className={wrapperClasses}>
+    <div
+      ref={wrapperRef}
+      className={wrapperClasses}
+      onPointerDown={onWrapperPointerDown}
+      onPointerMove={onWrapperPointerMove}
+      onPointerUp={onWrapperPointerEnd}
+      onPointerCancel={onWrapperPointerEnd}
+    >
       <div {...rest} ref={setScrollRef} className={scrollClasses}>
         {children}
       </div>

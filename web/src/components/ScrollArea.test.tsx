@@ -55,6 +55,26 @@ function pointerEvent(type: string, clientY: number) {
   return event;
 }
 
+function setThumbRect(
+  el: HTMLElement,
+  rect: { left: number; right: number; top: number; bottom: number },
+) {
+  Object.defineProperty(el, "getBoundingClientRect", {
+    configurable: true,
+    value: () => ({
+      x: rect.left,
+      y: rect.top,
+      left: rect.left,
+      right: rect.right,
+      top: rect.top,
+      bottom: rect.bottom,
+      width: rect.right - rect.left,
+      height: rect.bottom - rect.top,
+      toJSON: () => ({}),
+    }),
+  });
+}
+
 beforeEach(() => {
   vi.useFakeTimers();
 });
@@ -130,7 +150,9 @@ describe("ScrollArea", () => {
 
     fireEvent.pointerEnter(wrapper);
     expect(overlayOf(view)!.getAttribute("data-visible")).toBe("true");
-    expect(thumbOf(view)!.className).toContain("pointer-events-auto");
+    const shownThumb = thumbOf(view)!;
+    expect(shownThumb.className.split(/\s+/)).toContain("pointer-events-none");
+    expect(shownThumb.className.split(/\s+/)).not.toContain("pointer-events-auto");
     advance(2000);
     expect(overlayOf(view)!.getAttribute("data-visible")).toBe("true");
 
@@ -171,9 +193,10 @@ describe("ScrollArea", () => {
     fireEvent.scroll(scroll);
     advance(16);
     const handle = thumbOf(view)!;
+    setThumbRect(handle, { left: 0, right: 12, top: 0, bottom: 100 });
 
-    fireEvent(handle, pointerEvent("pointerdown", 0));
-    fireEvent(handle, pointerEvent("pointermove", 78.4));
+    fireEvent(scroll, pointerEvent("pointerdown", 0));
+    fireEvent(scroll, pointerEvent("pointermove", 78.4));
     expect(scroll.scrollTop).toBeCloseTo(400);
     advance(16);
     expect(handle.style.transform).toBe("translateY(78.4px)");
@@ -187,5 +210,29 @@ describe("ScrollArea", () => {
     fireEvent(handle, pointerEvent("pointerup", -1e6));
     advance(800);
     expect(overlayOf(view)!.getAttribute("data-visible")).toBe("false");
+  });
+
+  it("keeps the visible thumb out of pointer hit-testing", () => {
+    const { view, scroll } = renderArea(200, 1000);
+    fireEvent.scroll(scroll);
+    advance(16);
+    const overlay = overlayOf(view)!;
+    const handle = thumbOf(view)!;
+    expect(overlay.className.split(/\s+/)).toContain("pointer-events-none");
+    expect(handle.className.split(/\s+/)).toContain("pointer-events-none");
+    expect(handle.className.split(/\s+/)).not.toContain("pointer-events-auto");
+    const wheel = new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 40 });
+    scroll.dispatchEvent(wheel);
+    expect(wheel.defaultPrevented).toBe(false);
+  });
+
+  it("leaves presses outside the visible thumb to the content", () => {
+    const { view, scroll } = renderArea(200, 1000);
+    fireEvent.scroll(scroll);
+    advance(16);
+    setThumbRect(thumbOf(view)!, { left: 0, right: 12, top: 100, bottom: 200 });
+    fireEvent(scroll, pointerEvent("pointerdown", 0));
+    fireEvent(scroll, pointerEvent("pointermove", 78.4));
+    expect(scroll.scrollTop).toBe(0);
   });
 });
