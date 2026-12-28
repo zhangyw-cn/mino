@@ -44,6 +44,17 @@ function thumbOf(view: ReturnType<typeof render>) {
   return view.container.querySelector<HTMLElement>("[data-mino-scrollbar-thumb]");
 }
 
+function pointerEvent(type: string, clientY: number) {
+  const event = new MouseEvent(type, {
+    bubbles: true,
+    cancelable: true,
+    button: 0,
+    clientY,
+  });
+  Object.defineProperty(event, "pointerId", { value: 1 });
+  return event;
+}
+
 beforeEach(() => {
   vi.useFakeTimers();
 });
@@ -153,5 +164,28 @@ describe("ScrollArea", () => {
     });
     advance(16);
     expect(thumbOf(view)!.style.height).toBe("78.4px");
+  });
+
+  it("drags the thumb, clamps at both ends, and hides after release", () => {
+    const { view, scroll } = renderArea(200, 1000);
+    fireEvent.scroll(scroll);
+    advance(16);
+    const handle = thumbOf(view)!;
+
+    fireEvent(handle, pointerEvent("pointerdown", 0));
+    fireEvent(handle, pointerEvent("pointermove", 78.4));
+    expect(scroll.scrollTop).toBeCloseTo(400);
+    advance(16);
+    expect(handle.style.transform).toBe("translateY(78.4px)");
+    advance(1000);
+    expect(overlayOf(view)!.getAttribute("data-visible")).toBe("true");
+
+    fireEvent(handle, pointerEvent("pointermove", 1e6));
+    expect(scroll.scrollTop).toBe(800);
+    fireEvent(handle, pointerEvent("pointermove", -1e6));
+    expect(scroll.scrollTop).toBe(0);
+    fireEvent(handle, pointerEvent("pointerup", -1e6));
+    advance(800);
+    expect(overlayOf(view)!.getAttribute("data-visible")).toBe("false");
   });
 });

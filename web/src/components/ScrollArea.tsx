@@ -4,15 +4,26 @@ import {
   useRef,
   useState,
   type ComponentPropsWithoutRef,
+  type PointerEvent as ReactPointerEvent,
   type ReactNode,
   type Ref,
 } from "react";
-import { scrollbarGeometry, type ScrollbarGeometry } from "./scrollbar-geometry";
+import {
+  scrollbarGeometry,
+  scrollTopAfterThumbDrag,
+  type ScrollbarGeometry,
+} from "./scrollbar-geometry";
 
 const HIDE_DELAY_MS = 800;
 const TRACK_INSET = 2;
 
 type ScrollElement = HTMLDivElement | HTMLUListElement;
+
+type DragState = {
+  pointerId: number;
+  startY: number;
+  startScrollTop: number;
+};
 
 export type ScrollAreaProps = Omit<
   ComponentPropsWithoutRef<"div">,
@@ -36,7 +47,7 @@ export function ScrollArea({
   const wrapperRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<ScrollElement | null>(null);
   const hoveredRef = useRef(false);
-  const draggingRef = useRef(false);
+  const dragRef = useRef<DragState | null>(null);
   const hideTimerRef = useRef<number | null>(null);
   const measureFrameRef = useRef<number | null>(null);
 
@@ -66,10 +77,10 @@ export function ScrollArea({
 
   const scheduleHide = useCallback(() => {
     clearHideTimer();
-    if (hoveredRef.current || draggingRef.current) return;
+    if (hoveredRef.current || dragRef.current) return;
     hideTimerRef.current = window.setTimeout(() => {
       hideTimerRef.current = null;
-      if (!hoveredRef.current && !draggingRef.current) setShown(false);
+      if (!hoveredRef.current && !dragRef.current) setShown(false);
     }, HIDE_DELAY_MS);
   }, [clearHideTimer]);
 
@@ -88,7 +99,7 @@ export function ScrollArea({
     if (!next.visible) {
       clearHideTimer();
       setShown(false);
-    } else if (hoveredRef.current || draggingRef.current) {
+    } else if (hoveredRef.current || dragRef.current) {
       setShown(true);
     }
   }, [clearHideTimer]);
@@ -100,6 +111,46 @@ export function ScrollArea({
       measure();
     });
   }, [measure]);
+
+  const onThumbPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    const scroll = scrollRef.current;
+    if (!scroll) return;
+    event.preventDefault();
+    dragRef.current = {
+      pointerId: event.pointerId,
+      startY: event.clientY,
+      startScrollTop: scroll.scrollTop,
+    };
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    clearHideTimer();
+    setShown(true);
+  };
+
+  const onThumbPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    const scroll = scrollRef.current;
+    if (!drag || !scroll || event.pointerId !== drag.pointerId) return;
+    const trackHeight = Math.max(0, scroll.clientHeight - TRACK_INSET * 2);
+    scroll.scrollTop = scrollTopAfterThumbDrag({
+      startScrollTop: drag.startScrollTop,
+      deltaY: event.clientY - drag.startY,
+      scrollHeight: scroll.scrollHeight,
+      clientHeight: scroll.clientHeight,
+      trackHeight,
+    });
+    scheduleMeasure();
+    clearHideTimer();
+    setShown(true);
+  };
+
+  const onThumbPointerEnd = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    dragRef.current = null;
+    event.currentTarget.releasePointerCapture?.(event.pointerId);
+    scheduleHide();
+  };
 
   useEffect(() => {
     const wrapper = wrapperRef.current;
@@ -190,6 +241,10 @@ export function ScrollArea({
           height: `${geometry.height}px`,
           transform: `translateY(${geometry.top}px)`,
         }}
+        onPointerDown={onThumbPointerDown}
+        onPointerMove={onThumbPointerMove}
+        onPointerUp={onThumbPointerEnd}
+        onPointerCancel={onThumbPointerEnd}
       >
         <div
           aria-hidden="true"
