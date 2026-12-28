@@ -16,7 +16,7 @@
 - Colors come only from the token blocks in `web/src/styles/index.css`; no hex/rgb/hsl literals in `web/src`. `no-raw-color.test.ts` must stay green.
 - New scrollbar tokens are defined in both `:root` and `[data-theme="light"]`; add them to `THEME_TOKENS` in `interactive-variants.test.tsx`.
 - Visible thumb 6px wide, minimum 24px long, 2px from the right/top/bottom edges, 12px pointer grab strip, no visible track.
-- Hidden until pointer is in the scroll area, a scroll/focus event has happened, or the thumb is being dragged; hide 800ms after the last activity (immediately when the pointer leaves and nothing else is active); fade 150ms; no fade under `prefers-reduced-motion`.
+- Hidden until pointer is in the scroll area, a scroll/focus event has happened, or the thumb is being dragged; once the pointer leaves and nothing else is active, the 800ms hide timer starts; fade 150ms; no fade under `prefers-reduced-motion`.
 - Hidden overlay must not intercept pointer events.
 - Do not change native scroll behavior, keyboard handling, listener/tab/role semantics, or the original element's tag/ref/props.
 - Do not touch preview iframe documents, code blocks, tables, or Mermaid diagrams.
@@ -30,6 +30,16 @@
 - No overflow before and overflow later (or the reverse): no stray overlay should render, and a hidden thumb must not intercept clicks. Covered by the overflow and pointer-events assertions in Task 3.
 - Wrapping a `ul` must keep its tag, `role`, `ref`, and keyboard handler; Quick Open and search keyboard navigation must still work. Covered by the ref/props test in Task 3 and adoption tests in Tasks 6 and 8.
 - Hover, focus, and idle timing: focus must show the thumb once, not keep it visible while focus stays; leaving after hover must hide after 800ms. Covered by the timer tests in Task 3.
+
+## Post-review amendments (2026-12-29)
+
+The final review and the follow-up fix pass changed these details after the tasks below were first written. Where a task step below conflicts, the current code, tests, and this section win.
+
+- Fine-pointer devices: the thumb strip stays `pointer-events: none`; drag starts by hit-testing the visible thumb rect on the wrapper, so native wheel/trackpad scrolling reaches the scroll element. Coarse-pointer devices keep the thumb pointer-interactive while shown (`touch-action: none`) so touch dragging still works.
+- A drag ends on `pointerup`, `pointercancel`, `lostpointercapture`, or window blur. Only a primary-button press inside the visible thumb rect starts a drag.
+- Forwarded callback refs get their cleanup function forwarded; a ref without cleanup still receives `null`. The mount effect reattaches listeners when `as` changes.
+- Mutation observation also covers `characterData` and attributes; identical geometry/visibility does not trigger a React render. Props are a discriminated union so `ref` and element props match `as`.
+- Spec geometry clarification: the 12px grab strip is flush with the right edge; the visible 6px thumb sits 2px from the right edge (4px transparent left, 2px transparent right). The spec no longer says 3px each side.
 
 ---
 

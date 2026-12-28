@@ -2,6 +2,7 @@
 
 **Date:** 2026-12-29
 **Status:** Approved
+**Updated:** 2026-12-29 (pointer hit-testing, drag cancellation, observer coverage, ref cleanup, prop typing)
 **Scope:** 给应用本体里的纵向滚动区换一套覆盖式滚动条：目录树所在的侧栏、搜索结果、设置页阅读列、快速打开的结果列表。滚动内容、滚动位置、键盘操作、行高和现有语义都不改。
 
 ## Problem
@@ -61,7 +62,7 @@
 
 外层容器必须和内层滚动元素一样高，覆盖层才对齐。调用方把原先给滚动元素的 flex 占位挪到外层（`min-h-0 flex-1`），滚动元素补 `h-full`。快速打开这类只有 `max-height` 的场景，`max-height` 留在 `ul` 上，外层跟着 `ul` 的高度走。
 
-滚动元素原有的外部 ref 需要转发并与内部 ref 合并（搜索结果已经用 `listRef` 做方向键导航）。覆盖层只允许在已有滚动元素上增加外层和滑块，不改变 `ul` 的子节点结构。
+滚动元素原有的外部 ref 需要转发并与内部 ref 合并（搜索结果已经用 `listRef` 做方向键导航）。callback ref 返回的清理函数要转发；卸载时按 React 19 的约定调用清理函数，或在没有清理函数时传 `null`。`as` 变化时外层要重新挂监听和观察器。覆盖层只允许在已有滚动元素上增加外层和滑块，不改变 `ul` 的子节点结构。
 
 ### 隐藏原生滚动条
 
@@ -76,7 +77,7 @@
 
 覆盖层占据滚动元素可视区域，滑块本身 6px 宽：
 - 距右边缘 2px，距上下边缘各 2px，圆角 3px；
-- 可抓取范围至少 12px 宽（滑块左右各留 3px 透明区），但只有覆盖层可见时这部分才接收指针；
+- 可抓取区域是可见滑块的矩形：12px 宽抓取条贴右边缘，可见的 6px 滑块因此左侧透明区 4px、右侧透明区 2px；只有覆盖层可见时才会命中，不可见时不接收指针；
 - 滑块长度按轨道高度和内容比例算，最小 24px，不超过轨道高度；
 - 滑块位置按 `scrollTop / (scrollHeight - clientHeight)` 映射到可移动范围；
 - `scrollHeight <= clientHeight`（容差 1px）时不显示封面层；
@@ -103,22 +104,26 @@
 
 800ms 后若指针不在容器内、也没有拖动，就开始淡出，过渡 150ms。`focusin` 只算一次活动，不算持续可见：点一下树行让焦点停在树上，滑块不会一直挂着，键盘操作引起滚动时再由滚动事件续上。`prefers-reduced-motion: reduce` 时去掉淡入淡出，出现/隐藏时机不变。
 
-不可见时覆盖层整体 `pointer-events: none`，不阻挡树行和列表项。可见时只有滑块（含左右透明抓取区）接收指针；轨道区域不响应点击。
+不可见时覆盖层整体 `pointer-events: none`，不阻挡树行和列表项；轨道区域不响应点击。可见时的抓取机制分两种指针：
+
+- 细指针设备（鼠标、触控板）：绘制滑块和抓取条始终 `pointer-events: none`，滚轮事件落到下方的滚动元素，点击也不会被透明区域挡住；拖动由外层容器按滑块矩形命中来启动。
+- 粗指针设备（触摸）：抓取条在可见时接收指针并带 `touch-action: none`，保留触摸拖动。容器其他区域仍由浏览器处理触摸滚动。
 
 ### 同步与更新
 
 - `scroll` 事件里更新滑块位置；用 `requestAnimationFrame` 合并同一帧的多次更新。
-- 用 `ResizeObserver` 监听滚动元素尺寸变化，用 `MutationObserver` 监听其子树增删（展开/收起目录、搜索结果刷新、切换视图都会改变内容高度）。两者在下一帧重新测量。
+- 用 `ResizeObserver` 监听滚动元素尺寸变化，用 `MutationObserver` 监听其子树增删、文本变化和属性变化（展开/收起目录、搜索结果刷新、切换视图都会改变内容高度）。两者在下一帧重新测量。
 - 元素从 `hidden` 变回可见、从无溢出变为有溢出、从有溢出变为无溢出时都要重新计算，必要时显示或移除覆盖层。
-- 卸载时清理 scroll、pointer 监听、定时器、rAF 和两个观察器。
+- 几何和可见性只有真正变化时才更新状态，重复滚动不触发新的渲染。
+- 卸载时清理 scroll、pointer、window blur 监听、定时器、rAF 和两个观察器。
 - 滚动监听 passive，不拦截原生滚轮和触摸。
 
 ### 拖动滑块
 
-- 在滑块（含透明抓取区）上 `pointerdown` 开始拖动，`setPointerCapture`，记录起点位置和当时的 `scrollTop`。
+- 拖动在外层容器上开始：主按键按下且落点在可见滑块矩形内时才抓取。细指针下事件目标通常是滚动元素或内容，粗指针下是抓取条。记录起点位置和当时的 `scrollTop`，并 `setPointerCapture`。
 - `pointermove` 按纯函数把位移换算成新的 `scrollTop`，并夹在合法区间内。
-- 拖动期间保持可见且用悬停色；`pointerup` / `pointercancel` 结束拖动。结束后若指针不在容器内，走 800ms 活动超时。
-- 滑块 `touch-action: none`。容器其他区域仍由浏览器处理触摸滚动。
+- 拖动期间保持可见且用悬停色；`pointerup` / `pointercancel` / `lostpointercapture` 或窗口失焦结束拖动。结束后若指针不在容器内，走 800ms 活动超时。
+- 粗指针设备滑块 `touch-action: none`；细指针的拖动由外层命中，滚动元素本身不设 `touch-action`。
 
 ### 接入位置
 
@@ -141,7 +146,8 @@
 ### 测试
 
 - 纯函数：不同内容比例下的滑块长度、最小长度、偏移和拖动换算，无溢出隐藏的判定。
-- 组件：mock `clientHeight`/`scrollHeight`/`scrollTop`，验证溢出时渲染覆盖层、不溢出时不渲染；滚动后可见、超时后隐藏；`pointerenter`/`pointerleave` 控制悬停可见；`focusin` 只触发一次活动；滑块尺寸和位置随滚动更新；拖动改变 `scrollTop` 并夹紧边界；卸载后不再响应。观察器和定时器需要 stub，用假定时器测超时。
+- 组件：mock `clientHeight`/`scrollHeight`/`scrollTop`，验证溢出时渲染覆盖层、不溢出时不渲染、内容重新变短后覆盖层移除；滚动后可见、超时后隐藏；`pointerenter`/`pointerleave` 控制悬停可见；`focusin` 只触发一次活动；滑块尺寸和位置随滚动更新；拖动改变 `scrollTop` 并夹紧边界；非主键、滑块外按下、滑块失去指针捕获、指针取消、窗口失焦都能正确结束或忽略拖动；文本和属性变化会重新测量；重复滚动不重渲染；`as` 改变后监听重新挂载；卸载后不再响应并断开观察器。观察器和定时器需要 stub，用假定时器测超时。
+- 类型：`ScrollAreaProps` 按 `as` 区分，`as="ul"` 时 ref 和元素属性按 `HTMLUListElement` 检查。
 - 现有结构断言 `WorkbenchApp.settings.test.tsx` 里「设置页直接子元素有 `overflow-y-auto`」要改成新的嵌套层级后继续验证。
 - 样式契约：`interactive-variants.test.tsx` 的 `THEME_TOKENS` 加上两个新 token；现有 `no-raw-color` 测试必须继续通过。
 - 手动验证：窄窗口下展开很深的目录，确认没有原生滚动条、树行宽度变大且行位置不跳；悬停、滚轮、方向键、拖动滑块时滑块按约定出现，时间到后消失；搜索、设置、快速打开同样生效；本地能用的 Chrome、Safari、Firefox 各看一遍（当前 Linux 环境至少覆盖 Chrome 和 Firefox），减少动态效果设置下直接出现/消失；控制台无错误。
