@@ -67,6 +67,24 @@ describe("isSearchHotkey", () => {
 });
 
 describe("SearchPane", () => {
+  it("keeps the results list as an overlay scroll area", () => {
+    const view = render(
+      <SearchPane
+        enabled
+        onEnable={() => {}}
+        onOpenPath={() => {}}
+        onOpenSnippet={() => {}}
+        focusToken={0}
+        query=""
+        onQueryChange={() => {}}
+      />,
+    );
+    const list = view.getByRole("list", { name: "搜索结果" });
+    expect(list.tagName).toBe("UL");
+    expect(list.className).toContain("mino-scrollbar-hidden");
+    expect(list.parentElement?.className).toContain("relative");
+  });
+
   it("shows the enable call to action when the index is off", async () => {
     const onEnable = vi.fn();
     const view = render(

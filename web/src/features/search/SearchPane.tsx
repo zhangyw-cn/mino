@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Icon, fileIconName } from "../../components/Icon";
+import { ScrollArea } from "../../components/ScrollArea";
 import { TreeLines } from "../../components/TreeLines";
 import { fetchFulltext } from "../../lib/api";
 import {
@@ -365,9 +366,11 @@ export function SearchPane({
       <div className="flex h-header shrink-0 items-center px-2 text-caption text-muted">
         {status}
       </div>
-      <ul
+      <ScrollArea
+        as="ul"
         ref={listRef}
-        className="min-h-0 flex-1 overflow-y-auto pb-4"
+        wrapperClassName="min-h-0 flex-1"
+        className="h-full overflow-y-auto pb-4"
         aria-label="搜索结果"
         onKeyDown={(event) => {
           const target = event.target as HTMLElement;
@@ -402,7 +405,7 @@ export function SearchPane({
             onOpenSnippet={(loc) => onOpenSnippet(file.path, loc)}
           />
         ))}
-      </ul>
+      </ScrollArea>
     </div>
   );
 }
