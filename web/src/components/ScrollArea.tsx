@@ -25,16 +25,23 @@ type DragState = {
   startScrollTop: number;
 };
 
-export type ScrollAreaProps = Omit<
-  ComponentPropsWithoutRef<"div">,
-  "children" | "className" | "ref"
-> & {
-  as?: "div" | "ul";
+type ScrollAreaSharedProps = {
   wrapperClassName?: string;
   className?: string;
   children: ReactNode;
-  ref?: Ref<ScrollElement>;
 };
+
+type ScrollAreaDivProps = ScrollAreaSharedProps & {
+  as?: "div";
+  ref?: Ref<HTMLDivElement>;
+} & Omit<ComponentPropsWithoutRef<"div">, "children" | "className" | "ref">;
+
+type ScrollAreaUlProps = ScrollAreaSharedProps & {
+  as: "ul";
+  ref?: Ref<HTMLUListElement>;
+} & Omit<ComponentPropsWithoutRef<"ul">, "children" | "className" | "ref">;
+
+export type ScrollAreaProps = ScrollAreaDivProps | ScrollAreaUlProps;
 
 export function ScrollArea({
   as = "div",
@@ -46,27 +53,46 @@ export function ScrollArea({
 }: ScrollAreaProps) {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<ScrollElement | null>(null);
+  const externalRef = ref as unknown as Ref<ScrollElement> | undefined;
   const thumbRef = useRef<HTMLDivElement>(null);
   const hoveredRef = useRef(false);
   const dragRef = useRef<DragState | null>(null);
   const hideTimerRef = useRef<number | null>(null);
   const measureFrameRef = useRef<number | null>(null);
+  const geometryRef = useRef<ScrollbarGeometry>({ visible: false, top: 0, height: 0 });
+  const shownRef = useRef(false);
 
   const [shown, setShown] = useState(false);
-  const [overflowing, setOverflowing] = useState(false);
   const [geometry, setGeometry] = useState<ScrollbarGeometry>({
     visible: false,
     top: 0,
     height: 0,
   });
 
+  const updateShown = useCallback((next: boolean) => {
+    if (shownRef.current === next) return;
+    shownRef.current = next;
+    setShown(next);
+  }, []);
+
   const setScrollRef = useCallback(
     (node: ScrollElement | null) => {
       scrollRef.current = node;
-      if (typeof ref === "function") ref(node);
-      else if (ref) ref.current = node;
+      if (typeof externalRef === "function") {
+        const cleanup = externalRef(node);
+        return () => {
+          scrollRef.current = null;
+          if (typeof cleanup === "function") cleanup();
+          else externalRef(null);
+        };
+      }
+      if (externalRef) externalRef.current = node;
+      return () => {
+        scrollRef.current = null;
+        if (externalRef) externalRef.current = null;
+      };
     },
-    [ref],
+    [externalRef],
   );
 
   const clearHideTimer = useCallback(() => {
@@ -81,9 +107,9 @@ export function ScrollArea({
     if (hoveredRef.current || dragRef.current) return;
     hideTimerRef.current = window.setTimeout(() => {
       hideTimerRef.current = null;
-      if (!hoveredRef.current && !dragRef.current) setShown(false);
+      if (!hoveredRef.current && !dragRef.current) updateShown(false);
     }, HIDE_DELAY_MS);
-  }, [clearHideTimer]);
+  }, [clearHideTimer, updateShown]);
 
   const measure = useCallback(() => {
     const el = scrollRef.current;
@@ -95,15 +121,22 @@ export function ScrollArea({
       clientHeight,
       trackHeight: Math.max(0, clientHeight - TRACK_INSET * 2),
     });
-    setOverflowing(next.visible);
-    setGeometry(next);
+    const previous = geometryRef.current;
+    if (
+      previous.visible !== next.visible ||
+      previous.top !== next.top ||
+      previous.height !== next.height
+    ) {
+      geometryRef.current = next;
+      setGeometry(next);
+    }
     if (!next.visible) {
       clearHideTimer();
-      setShown(false);
+      updateShown(false);
     } else if (hoveredRef.current || dragRef.current) {
-      setShown(true);
+      updateShown(true);
     }
-  }, [clearHideTimer]);
+  }, [clearHideTimer, updateShown]);
 
   const scheduleMeasure = useCallback(() => {
     if (measureFrameRef.current !== null) return;
@@ -114,7 +147,7 @@ export function ScrollArea({
   }, [measure]);
 
   const onWrapperPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0 || dragRef.current || !shown) return;
+    if (event.button !== 0 || dragRef.current || !shownRef.current) return;
     const thumb = thumbRef.current;
     const scroll = scrollRef.current;
     if (!thumb || !scroll) return;
@@ -135,7 +168,7 @@ export function ScrollArea({
     };
     event.currentTarget.setPointerCapture?.(event.pointerId);
     clearHideTimer();
-    setShown(true);
+    updateShown(true);
   };
 
   const onWrapperPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -152,7 +185,7 @@ export function ScrollArea({
     });
     scheduleMeasure();
     clearHideTimer();
-    setShown(true);
+    updateShown(true);
   };
 
   const onWrapperPointerEnd = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -160,6 +193,13 @@ export function ScrollArea({
     if (!drag || event.pointerId !== drag.pointerId) return;
     dragRef.current = null;
     event.currentTarget.releasePointerCapture?.(event.pointerId);
+    scheduleHide();
+  };
+
+  const onWrapperLostPointerCapture = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    dragRef.current = null;
     scheduleHide();
   };
 
@@ -171,7 +211,7 @@ export function ScrollArea({
     const onPointerEnter = () => {
       hoveredRef.current = true;
       clearHideTimer();
-      setShown(true);
+      updateShown(true);
     };
     const onPointerLeave = () => {
       hoveredRef.current = false;
@@ -180,12 +220,17 @@ export function ScrollArea({
     const onScroll = () => {
       scheduleMeasure();
       clearHideTimer();
-      setShown(true);
+      updateShown(true);
       scheduleHide();
     };
     const onFocusIn = () => {
       clearHideTimer();
-      setShown(true);
+      updateShown(true);
+      scheduleHide();
+    };
+    const onWindowBlur = () => {
+      if (!dragRef.current) return;
+      dragRef.current = null;
       scheduleHide();
     };
 
@@ -193,6 +238,7 @@ export function ScrollArea({
     wrapper.addEventListener("pointerleave", onPointerLeave);
     scroll.addEventListener("scroll", onScroll, { passive: true });
     scroll.addEventListener("focusin", onFocusIn);
+    window.addEventListener("blur", onWindowBlur);
 
     const resizeObserver =
       typeof ResizeObserver === "undefined"
@@ -204,7 +250,12 @@ export function ScrollArea({
       typeof MutationObserver === "undefined"
         ? null
         : new MutationObserver(() => scheduleMeasure());
-    mutationObserver?.observe(scroll, { childList: true, subtree: true });
+    mutationObserver?.observe(scroll, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      attributes: true,
+    });
 
     measure();
 
@@ -213,10 +264,11 @@ export function ScrollArea({
       wrapper.removeEventListener("pointerleave", onPointerLeave);
       scroll.removeEventListener("scroll", onScroll);
       scroll.removeEventListener("focusin", onFocusIn);
+      window.removeEventListener("blur", onWindowBlur);
       resizeObserver?.disconnect();
       mutationObserver?.disconnect();
     };
-  }, [clearHideTimer, measure, scheduleHide, scheduleMeasure]);
+  }, [as, clearHideTimer, measure, scheduleHide, scheduleMeasure, updateShown]);
 
   useEffect(
     () => () => {
@@ -234,7 +286,7 @@ export function ScrollArea({
     ? `mino-scrollbar-hidden ${className}`
     : "mino-scrollbar-hidden";
 
-  const overlay = overflowing ? (
+  const overlay = geometry.visible ? (
     <div
       data-mino-scrollbar=""
       aria-hidden="true"
@@ -271,6 +323,7 @@ export function ScrollArea({
         onPointerMove={onWrapperPointerMove}
         onPointerUp={onWrapperPointerEnd}
         onPointerCancel={onWrapperPointerEnd}
+        onLostPointerCapture={onWrapperLostPointerCapture}
       >
         <ul {...(rest as ComponentPropsWithoutRef<"ul">)} ref={setScrollRef} className={scrollClasses}>
           {children}
@@ -288,8 +341,13 @@ export function ScrollArea({
       onPointerMove={onWrapperPointerMove}
       onPointerUp={onWrapperPointerEnd}
       onPointerCancel={onWrapperPointerEnd}
+      onLostPointerCapture={onWrapperLostPointerCapture}
     >
-      <div {...rest} ref={setScrollRef} className={scrollClasses}>
+      <div
+        {...(rest as ComponentPropsWithoutRef<"div">)}
+        ref={setScrollRef}
+        className={scrollClasses}
+      >
         {children}
       </div>
       {overlay}
