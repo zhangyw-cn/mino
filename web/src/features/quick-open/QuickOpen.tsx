@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { Icon, fileIconName } from "../../components/Icon";
+import { ScrollArea } from "../../components/ScrollArea";
 import { filter } from "../../lib/fuzzy";
 
 export type PickerRow = { path: string; score: number; matches: number[] };
@@ -202,7 +203,12 @@ export function QuickOpen({
             }}
           />
         </label>
-        <ul id={listId} role="listbox" className="max-h-[min(420px,50vh)] overflow-y-auto py-1">
+        <ScrollArea
+          as="ul"
+          id={listId}
+          role="listbox"
+          className="max-h-[min(420px,50vh)] overflow-y-auto py-1"
+        >
           {!visibleRows ? (
             <li className="px-3 py-2 text-body text-muted" role="presentation">
               {emptyMessage}
@@ -242,7 +248,7 @@ export function QuickOpen({
               );
             })
           )}
-        </ul>
+        </ScrollArea>
       </div>
     </>
   );

@@ -13,6 +13,22 @@ const fileIndex = [
 afterEach(() => cleanup());
 
 describe("QuickOpen", () => {
+  it("keeps the listbox list as an overlay scroll area", () => {
+    const view = render(
+      <QuickOpen
+        open
+        fileIndex={fileIndex}
+        recents={[]}
+        onClose={() => {}}
+        onOpen={() => {}}
+      />,
+    );
+    const list = view.getByRole("listbox");
+    expect(list.tagName).toBe("UL");
+    expect(list.className).toContain("mino-scrollbar-hidden");
+    expect(list.parentElement?.className).toContain("relative");
+  });
+
   it("lists recents when query is empty (max 10)", () => {
     const recents = Array.from({ length: 10 }, (_, i) => `file-${i}.html`);
     const view = render(
