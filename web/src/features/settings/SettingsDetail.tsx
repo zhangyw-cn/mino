@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, type Ref } from "react";
 import { Icon } from "../../components/Icon";
+import { ScrollArea } from "../../components/ScrollArea";
 import { WIDTH_LABELS, type PreviewWidth } from "../../lib/preview-width";
 import { ModelSettings } from "./ModelSettings";
 import { SettingsField } from "./SettingsField";
@@ -60,7 +61,7 @@ export function SettingsDetail({
           <Icon name="collapse" size={16} />
         </button>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <ScrollArea wrapperClassName="min-h-0 flex-1" className="h-full overflow-y-auto">
         <div className="@container mx-auto flex w-[min(800px,calc(100%-48px))] flex-col gap-5 py-4 text-ui text-fg">
           <h2 className="text-prose font-semibold text-fg">{title}</h2>
           {session.category === "preview" ? (
@@ -224,7 +225,7 @@ export function SettingsDetail({
             </form>
           )}
         </div>
-      </div>
+      </ScrollArea>
     </div>
   );
 }

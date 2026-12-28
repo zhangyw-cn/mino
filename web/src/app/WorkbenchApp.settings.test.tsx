@@ -876,7 +876,8 @@ describe("Workbench settings", () => {
     expect(root?.className).toContain("overflow-hidden");
     expect(root?.className).toContain("min-w-[528px]");
     const page = view.getByRole("region", { name: "设置页" });
-    expect(page.querySelector(":scope > .overflow-y-auto")).toBeTruthy();
+    const scroller = page.querySelector(":scope > div > .mino-scrollbar-hidden");
+    expect(scroller?.className).toContain("overflow-y-auto");
     await user.click(view.getByRole("button", { name: "Collapse settings" }));
     expect(main?.className).toContain("grid-cols-[var(--mino-height-activity)_0px_1fr]");
   });
