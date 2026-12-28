@@ -34,6 +34,8 @@ describe("interactive variants CSS contract", () => {
     "--mino-icon-file",
     "--mino-icon-html",
     "--mino-icon-md",
+    "--mino-scrollbar-thumb",
+    "--mino-scrollbar-thumb-hover",
   ];
 
   const SHARED_TOKENS = [
@@ -126,5 +128,12 @@ describe("interactive variants CSS contract", () => {
     const btn = view.getByRole("button", { name: "Expand all" }) as HTMLButtonElement;
     expect(btn.disabled).toBe(true);
     expect(btn.className).toContain("mino-icon-button");
+  });
+
+  it("hides native scrollbars for overlay scroll areas", () => {
+    expect(indexCss).toMatch(/\.mino-scrollbar-hidden\s*\{[^}]*scrollbar-width:\s*none/);
+    expect(indexCss).toMatch(
+      /\.mino-scrollbar-hidden::-webkit-scrollbar\s*\{[^}]*display:\s*none/,
+    );
   });
 });
