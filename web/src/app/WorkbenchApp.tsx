@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Icon, fileIconName } from "../components/Icon";
+import { ScrollArea } from "../components/ScrollArea";
 import { ExplorerTree } from "../features/explorer/ExplorerTree";
 import {
   PreviewPane,
@@ -606,8 +607,9 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
                 </div>
               ) : null}
             </div>
-            <div
-              className={`min-h-0 flex-1 ${sidebarView === "search" ? "flex flex-col" : "overflow-y-auto"}`}
+            <ScrollArea
+              wrapperClassName="min-h-0 flex-1"
+              className={`h-full ${sidebarView === "search" ? "flex flex-col" : "overflow-y-auto"}`}
             >
               <div
                 ref={searchPaneRef}
@@ -648,7 +650,7 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
                   />
                 </nav>
               ) : null}
-            </div>
+            </ScrollArea>
           </aside>
 
           <section className="flex h-full min-h-0 min-w-0 flex-col bg-canvas">

@@ -67,6 +67,8 @@ describe("Workbench search view", () => {
     stub(false);
     const view = render(<WorkbenchApp />);
     await view.findByRole("button", { name: "a.md" });
+    const treeNav = view.getByRole("navigation", { name: "File tree" });
+    expect(treeNav.closest(".mino-scrollbar-hidden")).not.toBeNull();
     const nav = view.getByRole("navigation", { name: "Activity" });
     const buttons = within(nav).getAllByRole("button");
     expect(buttons.map((b) => b.getAttribute("aria-label"))).toEqual(["Explorer", "搜索", "设置"]);
