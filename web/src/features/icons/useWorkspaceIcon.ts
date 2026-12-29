@@ -97,13 +97,12 @@ export function useWorkspaceIcon(): { data: IconSettingsData; refresh: () => Pro
     if (!hasMissingRasters(current)) return;
     const controller = new AbortController();
     void (async () => {
-      let filled = false;
       try {
-        filled = await ensureIconRasters(current, { signal: controller.signal });
+        await ensureIconRasters(current, { signal: controller.signal });
       } catch {
-        filled = false;
+        /* a failed or rejected raster result is resolved by re-reading /api/icon below */
       }
-      if (!filled || controller.signal.aborted) return;
+      if (controller.signal.aborted) return;
       try {
         const next = await fetchIconState(controller.signal);
         if (controller.signal.aborted || sameIconState(next, current)) return;

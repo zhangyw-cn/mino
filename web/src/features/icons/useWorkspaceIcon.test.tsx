@@ -208,7 +208,7 @@ describe("useWorkspaceIcon", () => {
     expect(ensureMock).toHaveBeenCalledTimes(1);
   });
 
-  it("swallows raster preparation failures and keeps rendering", async () => {
+  it("swallows raster failures, keeps rendering, and stops when the reread is identical", async () => {
     const api = stubFetch({ state: () => json({ ...iconState, rasters: [] }) });
     ensureMock.mockRejectedValue(new Error("raster boom"));
     function Probe() {
@@ -218,11 +218,50 @@ describe("useWorkspaceIcon", () => {
     const view = render(<Probe />);
     expect(await view.findByText(iconState.version)).toBeTruthy();
     await waitFor(() => expect(ensureMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(api.stateCalls()).toBe(2));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
     expect(view.queryByText("raster boom")).toBeNull();
-    expect(api.stateCalls()).toBe(1);
+    expect(api.stateCalls()).toBe(2);
+    expect(ensureMock).toHaveBeenCalledTimes(1);
     expect(document.head.querySelector('link[rel="icon"][type="image/svg+xml"]')).toHaveAttribute(
       "href",
       iconHref(iconState.version),
+    );
+  });
+
+  it("rereads the current icon after a raster failure and retries the new version", async () => {
+    const first = { ...iconState, rasters: [] };
+    const second = { ...nextIconState, rasters: [] };
+    const retried = { ...nextIconState, rasters: RASTERS };
+    const api = stubFetch({
+      state: [() => json(first), () => json(second), () => json(retried)],
+    });
+    ensureMock.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const { result } = renderHook(() => useWorkspaceIcon());
+
+    await waitFor(() => expect(ensureMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(result.current.data.current?.version).toBe(nextIconState.version));
+    await waitFor(() => expect(ensureMock).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(result.current.data.current?.rasters).toEqual(RASTERS));
+
+    expect(ensureMock.mock.calls[0]?.[0]).toEqual(first);
+    expect(ensureMock.mock.calls[1]?.[0]).toEqual(second);
+    expect(ensureMock.mock.calls[1]?.[1]?.signal).toBeInstanceOf(AbortSignal);
+    expect(api.stateCalls()).toBe(3);
+    expect(result.current.data.error).toBeNull();
+    expect(document.head.querySelector('link[rel="icon"][type="image/svg+xml"]')).toHaveAttribute(
+      "href",
+      iconHref(nextIconState.version),
+    );
+    expect(
+      document.head.querySelector('link[rel="icon"][type="image/png"][sizes="32x32"]'),
+    ).toHaveAttribute("href", `/icons/${nextIconState.version}/tab-32.png`);
+    expect(document.head.querySelector('link[rel="manifest"]')).toHaveAttribute(
+      "href",
+      nextIconState.manifestHref,
     );
   });
 
