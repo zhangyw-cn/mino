@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Icon, fileIconName } from "../components/Icon";
 import { ScrollArea } from "../components/ScrollArea";
 import { ExplorerTree } from "../features/explorer/ExplorerTree";
+import { useWorkspaceIcon } from "../features/icons/useWorkspaceIcon";
 import {
   PreviewPane,
   type PreviewOpenSignal,
@@ -75,6 +76,7 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
   const openNonceRef = useRef(0);
   const listingRequestId = useRef(0);
   const listingAbortRef = useRef<AbortController | null>(null);
+  useWorkspaceIcon();
 
   const [workspaceName, setWorkspaceName] = useState("mino");
   const [watchEnabled, setWatchEnabled] = useState(true);

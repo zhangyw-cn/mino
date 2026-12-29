@@ -43,6 +43,27 @@ const emptyLLM = {
   models: [] as { id: string; name: string }[],
 };
 
+const iconState = {
+  version: "0123456789abcdef",
+  mode: "auto",
+  color: "indigo",
+  mark: { kind: "text", value: "DE" },
+  rasters: [
+    "tab-32.png",
+    "app-180.png",
+    "app-192.png",
+    "app-512.png",
+    "maskable-192.png",
+    "maskable-512.png",
+  ],
+  manifestHref: "/manifest.webmanifest?v=test",
+};
+
+const iconCatalog = {
+  colors: [{ id: "indigo", label: "靛蓝", value: "#3730A3" }],
+  glyphs: [{ id: "terminal-window", label: "终端窗口", path: "M0 0" }],
+};
+
 function stubApis(hooks?: {
   configGet?: () => Response | Promise<Response>;
   configPatch?: (body: string) => Response | Promise<Response>;
@@ -66,6 +87,8 @@ function stubApis(hooks?: {
     if (url.includes("/api/config")) {
       return Promise.resolve(hooks?.configGet?.() ?? json(config));
     }
+    if (url.includes("/api/icon/options")) return Promise.resolve(json(iconCatalog));
+    if (url.includes("/api/icon")) return Promise.resolve(json(iconState));
     if (url.includes("/api/dev/llm/settings") && method === "GET") {
       return Promise.resolve(hooks?.llmGet?.() ?? json(emptyLLM));
     }
