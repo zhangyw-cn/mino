@@ -10,6 +10,8 @@ import (
 
 	"github.com/BurntSushi/toml"
 	"github.com/bmatcuk/doublestar/v4"
+
+	"github.com/zhangyw-cn/mino/internal/icon"
 )
 
 // Defaults for the three full-text index keys.
@@ -35,6 +37,16 @@ type Config struct {
 	FulltextIndex         bool  `toml:"fulltext_index"`
 	FulltextMaxFileBytes  int64 `toml:"fulltext_max_file_bytes"`
 	FulltextMaxTotalBytes int64 `toml:"fulltext_max_total_bytes"`
+
+	Icon *IconSpec `toml:"icon"`
+}
+
+// IconSpec is the custom workspace icon stored under [icon]. An absent table
+// (Icon == nil) means the icon follows the workspace name.
+type IconSpec struct {
+	Color string `toml:"color"`
+	Glyph string `toml:"glyph,omitempty"`
+	Text  string `toml:"text,omitempty"`
 }
 
 type Patch struct {
@@ -47,6 +59,17 @@ type Patch struct {
 	FulltextIndex         *bool
 	FulltextMaxFileBytes  *int64
 	FulltextMaxTotalBytes *int64
+
+	Icon *IconPatch
+}
+
+// IconPatch is one PATCH to the icon settings. Mode is "auto" to clear the
+// custom icon or "custom" to select a color plus exactly one of Glyph or Text.
+type IconPatch struct {
+	Mode  string
+	Color string
+	Glyph string
+	Text  string
 }
 
 type Error struct {
@@ -82,7 +105,8 @@ func Apply(root string, patch Patch) (Config, error) {
 
 	if patch.Name == nil && patch.Port == nil && patch.Host == nil && patch.Ignore == nil &&
 		patch.PreviewWidth == nil && patch.FulltextIndex == nil &&
-		patch.FulltextMaxFileBytes == nil && patch.FulltextMaxTotalBytes == nil {
+		patch.FulltextMaxFileBytes == nil && patch.FulltextMaxTotalBytes == nil &&
+		patch.Icon == nil {
 		return Config{}, fieldError("没有要保存的字段")
 	}
 	cfg, err := load(root)
@@ -148,10 +172,45 @@ func Apply(root string, patch Patch) (Config, error) {
 		}
 		cfg.FulltextMaxTotalBytes = v
 	}
+	if patch.Icon != nil {
+		spec, err := validIconPatch(*patch.Icon)
+		if err != nil {
+			return Config{}, err
+		}
+		cfg.Icon = spec
+	}
 	if err := save(root, cfg); err != nil {
 		return Config{}, &Error{Status: 500, Message: "无法写入配置"}
 	}
 	return cfg, nil
+}
+
+// validIconPatch validates one PATCH and returns the custom icon to store.
+// auto clears the table.
+func validIconPatch(patch IconPatch) (*IconSpec, error) {
+	switch patch.Mode {
+	case "auto":
+		return nil, nil
+	case "custom":
+	default:
+		return nil, fieldError("图标模式无效")
+	}
+	if !icon.ValidColor(patch.Color) {
+		return nil, fieldError("图标颜色无效")
+	}
+	if (patch.Glyph == "") == (patch.Text == "") {
+		return nil, fieldError("图标标记须为图形或文字之一")
+	}
+	if patch.Glyph != "" {
+		if !icon.ValidGlyph(patch.Glyph) {
+			return nil, fieldError("图标图形无效")
+		}
+		return &IconSpec{Color: patch.Color, Glyph: patch.Glyph}, nil
+	}
+	if !icon.ValidText(patch.Text) {
+		return nil, fieldError("图标文字须为 1–2 个字母或数字")
+	}
+	return &IconSpec{Color: patch.Color, Text: patch.Text}, nil
 }
 
 func save(root string, cfg Config) error {
@@ -244,5 +303,22 @@ func load(root string) (Config, error) {
 	if cfg.FulltextMaxTotalBytes < minFulltextMaxTotalBytes || cfg.FulltextMaxTotalBytes > maxFulltextMaxTotalBytes {
 		cfg.FulltextMaxTotalBytes = DefaultFulltextMaxTotalBytes
 	}
+	if cfg.Icon != nil && !validIconSpec(*cfg.Icon) {
+		cfg.Icon = nil
+	}
 	return cfg, nil
+}
+
+// validIconSpec reports whether a [icon] table is a complete custom icon.
+func validIconSpec(spec IconSpec) bool {
+	if !icon.ValidColor(spec.Color) {
+		return false
+	}
+	if (spec.Glyph == "") == (spec.Text == "") {
+		return false
+	}
+	if spec.Glyph != "" {
+		return icon.ValidGlyph(spec.Glyph)
+	}
+	return icon.ValidText(spec.Text)
 }
