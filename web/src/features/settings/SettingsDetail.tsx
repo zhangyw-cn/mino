@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, type Ref } from "react";
 import { Icon } from "../../components/Icon";
 import { ScrollArea } from "../../components/ScrollArea";
+import { IconSettings } from "../icons/IconSettings";
 import { WIDTH_LABELS, type PreviewWidth } from "../../lib/preview-width";
 import { ModelSettings } from "./ModelSettings";
 import { SettingsField } from "./SettingsField";
@@ -158,6 +159,7 @@ export function SettingsDetail({
                   </SettingsField>
                 </div>
               </SettingsGroup>
+              <IconSettings />
               <SettingsGroup title="忽略规则" htmlFor="ignore-rules" density="label">
                 <SettingsField omitLabel label="忽略规则" caption="每行一条 glob。空行会丢掉。重启 mino 后生效。">
                   <textarea

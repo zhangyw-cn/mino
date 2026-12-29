@@ -1,13 +1,27 @@
 import { createContext, useContext, useRef, useState, type ReactNode } from "react";
-import type { LLMSaveBody, LLMSettings, WorkspaceConfig } from "../../lib/api";
+import type {
+  IconState,
+  LLMSaveBody,
+  LLMSettings,
+  WorkspaceConfig,
+  WorkspaceIcon,
+} from "../../lib/api";
+import {
+  ICON_TEXT_ERROR,
+  iconDraftFromState,
+  isIconTextValid,
+  shuffleIconDraft,
+  toWorkspaceIcon,
+  type IconDraft,
+} from "../icons/icon-draft";
+import type { IconSettingsData } from "../icons/useWorkspaceIcon";
 import { savePayload } from "./model-form";
 
 const IDLE =
-  "重启 mino 后生效。这次若用了 --port，正在听的端口以命令行为准。";
-const SAVED = "已保存。重启 mino 后生效。";
+  "保存后图标和搜索设置立即生效；名称、端口、监听地址与忽略规则在重启 mino 后生效。这次若用了 --port，正在听的端口以命令行为准。";
+const SAVED =
+  "已保存。图标和搜索设置立即生效；名称、端口、监听地址与忽略规则在重启 mino 后生效。";
 const PORT_ERROR = "端口须为 0 到 65535 的整数";
-const FULLTEXT_SAVED =
-  "已保存。搜索设置立即生效；名称、端口、监听地址与忽略规则在重启 mino 后生效。";
 const FULLTEXT_FILE_ERROR = "单文件索引上限须为 65536 到 268435456 的整数";
 const FULLTEXT_TOTAL_ERROR = "索引总量上限须为 1048576 到 4294967296 的整数";
 const MODEL_IDLE = "保存后，下次对话即生效。";
@@ -23,6 +37,7 @@ export type WorkspaceSave = {
   fulltextIndex: boolean;
   fulltextMaxFileBytes: number;
   fulltextMaxTotalBytes: number;
+  icon?: WorkspaceIcon;
 };
 
 type DraftRow = {
@@ -79,6 +94,15 @@ type SettingsSessionValue = {
   modelSaving: boolean;
   modelStatus: string;
   saveModel: () => Promise<void>;
+  iconData: IconSettingsData;
+  iconDraft: IconDraft;
+  iconTextError: string | null;
+  setIconAuto: () => void;
+  setIconCustom: () => void;
+  selectIconColor: (color: string) => void;
+  selectIconGlyph: (glyph: string) => void;
+  editIconText: (text: string) => void;
+  shuffleIcon: () => void;
 };
 
 const SettingsSessionContext = createContext<SettingsSessionValue | null>(null);
@@ -100,6 +124,7 @@ export type SettingsSessionProps = {
   llmError: string | null;
   onLLMRetry: () => void;
   onSaveModel: (body: LLMSaveBody) => Promise<void>;
+  iconData: IconSettingsData;
   children: ReactNode;
 };
 
@@ -114,6 +139,7 @@ export function SettingsSession({
   llmError,
   onLLMRetry,
   onSaveModel,
+  iconData,
   children,
 }: SettingsSessionProps) {
   const [category, setCategory] = useState<SettingsCategory>("preview");
@@ -143,6 +169,9 @@ export function SettingsSession({
   const [fulltextIndex, setFulltextIndex] = useState(false);
   const [fulltextMaxFileBytes, setFulltextMaxFileBytes] = useState("4194304");
   const [fulltextMaxTotalBytes, setFulltextMaxTotalBytes] = useState("209715200");
+  const [iconDraft, setIconDraft] = useState<IconDraft>({ mode: "auto" });
+  const [iconEdited, setIconEdited] = useState(false);
+  const [appliedIcon, setAppliedIcon] = useState<IconState | null>(null);
   const seenFocus = useRef(0);
 
   if (active !== seenActive) {
@@ -173,6 +202,9 @@ export function SettingsSession({
       setModelStatus(MODEL_IDLE);
       setModelEdited(false);
       setAppliedLLM(null);
+      setIconDraft({ mode: "auto" });
+      setIconEdited(false);
+      setAppliedIcon(null);
     }
   }
   if (active && workspace && !editedSinceSnapshot && appliedWorkspace !== workspace) {
@@ -184,6 +216,10 @@ export function SettingsSession({
     setFulltextIndex(workspace.fulltextIndex);
     setFulltextMaxFileBytes(String(workspace.fulltextMaxFileBytes));
     setFulltextMaxTotalBytes(String(workspace.fulltextMaxTotalBytes));
+  }
+  if (active && iconData.current && !iconEdited && appliedIcon !== iconData.current) {
+    setAppliedIcon(iconData.current);
+    setIconDraft(iconDraftFromState(iconData.current));
   }
   if (active && llm && !modelEdited && appliedLLM !== llm) {
     const models = Array.isArray(llm.models) ? llm.models : [];
@@ -220,6 +256,75 @@ export function SettingsSession({
     setModelStatus(MODEL_IDLE);
   }
 
+  function editIcon(update: () => void) {
+    setEditedSinceSnapshot(true);
+    setIconEdited(true);
+    update();
+    setStatus(IDLE);
+  }
+
+  function setIconAuto() {
+    editIcon(() => setIconDraft({ mode: "auto" }));
+  }
+
+  function setIconCustom() {
+    editIcon(() => {
+      if (iconDraft.mode === "custom") return;
+      if (!iconData.current) return;
+      setIconDraft({
+        mode: "custom",
+        color: iconData.current.color,
+        mark: iconData.current.mark,
+      });
+    });
+  }
+
+  function selectIconColor(color: string) {
+    editIcon(() => {
+      const base = iconDraft.mode === "custom" ? iconDraft : iconData.current;
+      if (!base) return;
+      setIconDraft({ mode: "custom", color, mark: base.mark });
+    });
+  }
+
+  function selectIconGlyph(glyph: string) {
+    editIcon(() => {
+      const base = iconDraft.mode === "custom" ? iconDraft : iconData.current;
+      if (!base) return;
+      setIconDraft({
+        mode: "custom",
+        color: base.color,
+        mark: { kind: "glyph", value: glyph },
+      });
+    });
+  }
+
+  function editIconText(text: string) {
+    editIcon(() => {
+      const base = iconDraft.mode === "custom" ? iconDraft : iconData.current;
+      if (!base) return;
+      setIconDraft({
+        mode: "custom",
+        color: base.color,
+        mark: { kind: "text", value: text },
+      });
+    });
+  }
+
+  function shuffleIcon() {
+    editIcon(() => {
+      if (!iconData.catalog) return;
+      setIconDraft(shuffleIconDraft(iconDraft, iconData.catalog));
+    });
+  }
+
+  const iconTextError =
+    iconDraft.mode === "custom" &&
+    iconDraft.mark.kind === "text" &&
+    !isIconTextValid(iconDraft.mark.value)
+      ? ICON_TEXT_ERROR
+      : null;
+
   async function save() {
     const portText = port.trim();
     if (!/^\d+$/.test(portText) || Number(portText) > 65535) {
@@ -236,6 +341,7 @@ export function SettingsSession({
       setStatus(FULLTEXT_TOTAL_ERROR);
       return;
     }
+    if (iconTextError) return;
     const ignore = ignoreText
       .split(/\r?\n/)
       .map((line) => line.trim())
@@ -245,7 +351,7 @@ export function SettingsSession({
     setEditedSinceSnapshot(false);
     setStatus(IDLE);
     try {
-      await onSave({
+      const body: WorkspaceSave = {
         name: name.trim(),
         port: Number(portText),
         host: host.trim(),
@@ -253,14 +359,11 @@ export function SettingsSession({
         fulltextIndex,
         fulltextMaxFileBytes: Number(fileText),
         fulltextMaxTotalBytes: Number(totalText),
-      });
+      };
+      if (iconEdited) body.icon = toWorkspaceIcon(iconDraft);
+      await onSave(body);
       if (generation.current !== generationAtStart) return;
-      const touchedFulltext =
-        appliedWorkspace !== null &&
-        (appliedWorkspace.fulltextIndex !== fulltextIndex ||
-          appliedWorkspace.fulltextMaxFileBytes !== Number(fileText) ||
-          appliedWorkspace.fulltextMaxTotalBytes !== Number(totalText));
-      setStatus(touchedFulltext ? FULLTEXT_SAVED : SAVED);
+      setStatus(SAVED);
     } catch (error) {
       if (generation.current !== generationAtStart) return;
       setEditedSinceSnapshot(true);
@@ -385,6 +488,15 @@ export function SettingsSession({
     modelSaving,
     modelStatus,
     saveModel,
+    iconData,
+    iconDraft,
+    iconTextError,
+    setIconAuto,
+    setIconCustom,
+    selectIconColor,
+    selectIconGlyph,
+    editIconText,
+    shuffleIcon,
   };
 
   return <SettingsSessionContext.Provider value={value}>{children}</SettingsSessionContext.Provider>;

@@ -67,10 +67,12 @@ const iconCatalog = {
 function stubApis(hooks?: {
   configGet?: () => Response | Promise<Response>;
   configPatch?: (body: string) => Response | Promise<Response>;
+  iconGet?: (read: number) => Response | Promise<Response>;
   llmGet?: () => Response | Promise<Response>;
   llmPut?: (body: string) => Response | Promise<Response>;
 }) {
   const calls: { url: string; method: string; body: string | null }[] = [];
+  let iconReads = 0;
   vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const method = init?.method ?? "GET";
@@ -88,7 +90,10 @@ function stubApis(hooks?: {
       return Promise.resolve(hooks?.configGet?.() ?? json(config));
     }
     if (url.includes("/api/icon/options")) return Promise.resolve(json(iconCatalog));
-    if (url.includes("/api/icon")) return Promise.resolve(json(iconState));
+    if (url.includes("/api/icon")) {
+      iconReads += 1;
+      return Promise.resolve(hooks?.iconGet?.(iconReads) ?? json(iconState));
+    }
     if (url.includes("/api/dev/llm/settings") && method === "GET") {
       return Promise.resolve(hooks?.llmGet?.() ?? json(emptyLLM));
     }
@@ -572,7 +577,9 @@ describe("Workbench settings", () => {
     expect(view.queryByRole("alert")).toBeNull();
     expect(view.getByRole("button", { name: "标宽" })).toHaveAttribute("title", "预览宽度未能写入配置");
     await user.click(view.getByRole("button", { name: "保存" }));
-    expect(await view.findByRole("status")).toHaveTextContent("已保存。重启 mino 后生效。");
+    expect(await view.findByRole("status")).toHaveTextContent(
+      "已保存。图标和搜索设置立即生效；名称、端口、监听地址与忽略规则在重启 mino 后生效。",
+    );
     await user.click(view.getByRole("button", { name: "预览" }));
     expect(view.getByRole("radio", { name: "标宽" })).toBeChecked();
     expect(view.getByRole("alert")).toHaveTextContent("预览宽度未能写入配置");
@@ -903,5 +910,76 @@ describe("Workbench settings", () => {
     expect(scroller?.className).toContain("overflow-y-auto");
     await user.click(view.getByRole("button", { name: "Collapse settings" }));
     expect(main?.className).toContain("grid-cols-[var(--mino-height-activity)_0px_1fr]");
+  });
+
+  it("updates the tab icon after saving an icon", async () => {
+    const user = userEvent.setup();
+    const v1 = {
+      ...iconState,
+      version: "v1",
+      manifestHref: "/manifest.webmanifest?v=v1",
+    };
+    const v2 = {
+      ...iconState,
+      version: "v2",
+      mode: "custom",
+      color: "indigo",
+      mark: { kind: "glyph", value: "terminal-window" },
+      manifestHref: "/manifest.webmanifest?v=v2",
+    };
+    let iconReads = 0;
+    const calls = stubApis({
+      iconGet() {
+        iconReads += 1;
+        return json(iconReads === 1 ? v1 : v2);
+      },
+    });
+    const view = render(<WorkbenchApp />);
+    await user.click(view.getByRole("button", { name: "设置" }));
+    await user.click(view.getByRole("button", { name: "工作区" }));
+    const color = await view.findByRole("button", { name: "靛蓝" });
+    await waitFor(() => expect(color).toBeEnabled());
+    await user.click(color);
+    const glyph = view.getByRole("button", { name: "终端窗口" });
+    await waitFor(() => expect(glyph).toBeEnabled());
+    await user.click(glyph);
+    await user.click(view.getByRole("button", { name: "保存" }));
+    await waitFor(() => {
+      expect(patchBodies(calls)).toEqual([expect.stringContaining('"icon"')]);
+    });
+    expect(JSON.parse(patchBodies(calls)[0] ?? "{}")).toMatchObject({
+      icon: { mode: "custom", color: "indigo", glyph: "terminal-window" },
+    });
+    await waitFor(() => {
+      expect(
+        document.head.querySelector('link[rel="icon"][type="image/svg+xml"]'),
+      ).toHaveAttribute("href", "/icons/v2/tab.svg");
+    });
+    expect(iconReads).toBe(2);
+  });
+
+  it("keeps the save successful when the icon refresh fails", async () => {
+    const user = userEvent.setup();
+    let iconReads = 0;
+    stubApis({
+      iconGet() {
+        iconReads += 1;
+        return iconReads === 1
+          ? json(iconState)
+          : json({ error: "无法读取图标设置" }, 500);
+      },
+    });
+    const view = render(<WorkbenchApp />);
+    await user.click(view.getByRole("button", { name: "设置" }));
+    await user.click(view.getByRole("button", { name: "工作区" }));
+    const color = await view.findByRole("button", { name: "靛蓝" });
+    await waitFor(() => expect(color).toBeEnabled());
+    await user.click(color);
+    await user.click(view.getByRole("button", { name: "保存" }));
+    expect(await view.findByRole("status")).toHaveTextContent(
+      "已保存。图标和搜索设置立即生效；名称、端口、监听地址与忽略规则在重启 mino 后生效。",
+    );
+    await waitFor(() => expect(view.getByText("无法读取图标设置")).toBeTruthy());
+    expect(iconReads).toBe(2);
   });
 });

@@ -2,7 +2,9 @@ import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
-import type { WorkspaceConfig } from "../../lib/api";
+import type { IconCatalog, IconState, WorkspaceConfig } from "../../lib/api";
+import { ICON_TEXT_ERROR } from "../icons/icon-draft";
+import type { IconSettingsData } from "../icons/useWorkspaceIcon";
 import { SettingsCategoryList } from "./SettingsCategoryList";
 import { SettingsDetail } from "./SettingsDetail";
 import { SettingsSession, type WorkspaceSave } from "./SettingsSession";
@@ -28,6 +30,40 @@ const emptyLLM = {
   models: [] as { id: string; name: string }[],
 };
 
+const iconCurrent: IconState = {
+  version: "v1",
+  mode: "auto",
+  color: "indigo",
+  mark: { kind: "text", value: "DE" },
+  rasters: [
+    "tab-32.png",
+    "app-180.png",
+    "app-192.png",
+    "app-512.png",
+    "maskable-192.png",
+    "maskable-512.png",
+  ],
+  manifestHref: "/manifest.webmanifest?v=test",
+};
+
+const iconCatalog: IconCatalog = {
+  colors: [
+    { id: "indigo", label: "靛蓝", value: "#3730A3" },
+    { id: "slate", label: "石板", value: "#334155" },
+  ],
+  glyphs: [
+    { id: "terminal-window", label: "终端", path: "M0 0" },
+    { id: "code", label: "代码", path: "M0 0" },
+  ],
+};
+
+const iconData: IconSettingsData = {
+  current: iconCurrent,
+  catalog: iconCatalog,
+  error: null,
+  onRetry: () => {},
+};
+
 const modelIdle = "保存后，下次对话即生效。";
 const modelSaved = "已保存。下次对话即生效。";
 
@@ -48,6 +84,7 @@ function SessionTree({
   llmError = null,
   onLLMRetry = () => {},
   onSaveModel = () => Promise.resolve(),
+  iconData: iconDataSource = iconData,
 }: {
   active?: boolean;
   workspace?: WorkspaceConfig | null;
@@ -68,6 +105,7 @@ function SessionTree({
     models: { id: string; name: string }[];
     apiKey?: string | null;
   }) => Promise<void>;
+  iconData?: IconSettingsData;
 }) {
   return (
     <SettingsSession
@@ -80,6 +118,7 @@ function SessionTree({
       llmError={llmError}
       onLLMRetry={onLLMRetry}
       onSaveModel={onSaveModel}
+      iconData={iconDataSource}
     >
       <SettingsCategoryList />
       <SettingsDetail
@@ -175,7 +214,9 @@ describe("SettingsSession", () => {
       fulltextMaxFileBytes: 4194304,
       fulltextMaxTotalBytes: 209715200,
     });
-    expect(view.getByRole("status")).toHaveTextContent("已保存。重启 mino 后生效。");
+    expect(view.getByRole("status")).toHaveTextContent(
+      "已保存。图标和搜索设置立即生效；名称、端口、监听地址与忽略规则在重启 mino 后生效。",
+    );
   });
 
   it("keeps an invalid port local and restores the idle sentence after an edit", async () => {
@@ -209,7 +250,7 @@ describe("SettingsSession", () => {
 
     await user.type(view.getByRole("textbox", { name: "名称" }), "x");
     expect(view.getByRole("status")).toHaveTextContent(
-      "重启 mino 后生效。这次若用了 --port，正在听的端口以命令行为准。",
+      "保存后图标和搜索设置立即生效；名称、端口、监听地址与忽略规则在重启 mino 后生效。这次若用了 --port，正在听的端口以命令行为准。",
     );
   });
 
@@ -273,7 +314,7 @@ describe("SettingsSession", () => {
     await user.click(view.getByRole("button", { name: "工作区" }));
     expect(view.getByRole("textbox", { name: "名称" })).toHaveValue("demo");
     expect(view.getByRole("status")).toHaveTextContent(
-      "重启 mino 后生效。这次若用了 --port，正在听的端口以命令行为准。",
+      "保存后图标和搜索设置立即生效；名称、端口、监听地址与忽略规则在重启 mino 后生效。这次若用了 --port，正在听的端口以命令行为准。",
     );
   });
 
@@ -315,7 +356,7 @@ describe("SettingsSession", () => {
     await user.click(view.getByRole("button", { name: "工作区" }));
     expect(view.getByRole("textbox", { name: "名称" })).toHaveValue("demo");
     expect(view.getByRole("status")).toHaveTextContent(
-      "重启 mino 后生效。这次若用了 --port，正在听的端口以命令行为准。",
+      "保存后图标和搜索设置立即生效；名称、端口、监听地址与忽略规则在重启 mino 后生效。这次若用了 --port，正在听的端口以命令行为准。",
     );
   });
 
@@ -745,11 +786,11 @@ describe("SettingsSession", () => {
       ]),
     );
     expect(view.getByRole("status")).toHaveTextContent(
-      "已保存。搜索设置立即生效；名称、端口、监听地址与忽略规则在重启 mino 后生效。",
+      "已保存。图标和搜索设置立即生效；名称、端口、监听地址与忽略规则在重启 mino 后生效。",
     );
   });
 
-  it("keeps the old status line when only legacy fields change", async () => {
+  it("shows the saved sentence when only legacy fields change", async () => {
     const user = userEvent.setup();
     const view = render(<SessionTree />);
     await user.click(view.getByRole("button", { name: "工作区" }));
@@ -758,7 +799,9 @@ describe("SettingsSession", () => {
     await user.type(name, "renamed");
     await user.click(view.getByRole("button", { name: "保存" }));
     await waitFor(() =>
-      expect(view.getByRole("status")).toHaveTextContent("已保存。重启 mino 后生效。"),
+      expect(view.getByRole("status")).toHaveTextContent(
+        "已保存。图标和搜索设置立即生效；名称、端口、监听地址与忽略规则在重启 mino 后生效。",
+      ),
     );
   });
 
@@ -814,5 +857,259 @@ describe("SettingsSession", () => {
     expect(connection?.className).toContain("border-split");
     expect(view.getByRole("textbox", { name: "显示名" })).toBeTruthy();
     expect(view.getByText("每条包含模型 ID 和显示名。对话使用标为默认的那一条。")).toBeTruthy();
+  });
+
+  it("shows the icon group after 服务 with its mode and captions", async () => {
+    const user = userEvent.setup();
+    const view = render(<SessionTree />);
+    await user.click(view.getByRole("button", { name: "工作区" }));
+    const iconSection = view.getByText("图标").closest("section");
+    expect(iconSection).not.toBeNull();
+    const service = view.getByText("服务").closest("section");
+    const ignore = view.getByText("忽略规则").closest("section");
+    expect(service).not.toBeNull();
+    expect(ignore).not.toBeNull();
+    expect(
+      service!.compareDocumentPosition(iconSection!) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      iconSection!.compareDocumentPosition(ignore!) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(view.getByRole("radio", { name: "跟随名称" })).toBeChecked();
+    expect(view.getByRole("radio", { name: "自定义" })).not.toBeChecked();
+    expect(
+      view.getByText(
+        "保存后立即用于这个工作区的标签页和安装入口。名称的修改仍在重启后生效，跟随名称的图标也会一起更新。",
+      ),
+    ).toBeTruthy();
+    expect(
+      view.getByText("已安装的桌面入口可能仍显示旧图标，移除后重新安装可以更新。"),
+    ).toBeTruthy();
+  });
+
+  it("saves the icon color and glyph picked from the default mode", async () => {
+    const user = userEvent.setup();
+    const saves: WorkspaceSave[] = [];
+    const view = render(
+      <SessionTree
+        onSave={async (body) => {
+          saves.push(body);
+        }}
+      />,
+    );
+    await user.click(view.getByRole("button", { name: "工作区" }));
+    expect(view.getByRole("button", { name: "靛蓝" })).toHaveAttribute("aria-pressed", "true");
+    await user.click(view.getByRole("button", { name: "靛蓝" }));
+    expect(view.getByRole("radio", { name: "自定义" })).toBeChecked();
+    expect(view.getByRole("textbox", { name: "图标文字" })).toHaveValue("DE");
+    await user.click(view.getByRole("button", { name: "终端" }));
+    expect(view.getByRole("button", { name: "终端" })).toHaveAttribute("aria-pressed", "true");
+    await user.click(view.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(saves[0].icon).toEqual({
+      mode: "custom",
+      color: "indigo",
+      glyph: "terminal-window",
+    });
+  });
+
+  it("selects a glyph from the default mode with the current color", async () => {
+    const user = userEvent.setup();
+    const saves: WorkspaceSave[] = [];
+    const view = render(
+      <SessionTree
+        onSave={async (body) => {
+          saves.push(body);
+        }}
+      />,
+    );
+    await user.click(view.getByRole("button", { name: "工作区" }));
+    await user.click(view.getByRole("button", { name: "代码" }));
+    expect(view.getByRole("radio", { name: "自定义" })).toBeChecked();
+    expect(view.getByRole("button", { name: "靛蓝" })).toHaveAttribute("aria-pressed", "true");
+    expect(view.getByRole("button", { name: "代码" })).toHaveAttribute("aria-pressed", "true");
+    await user.click(view.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(saves[0].icon).toEqual({ mode: "custom", color: "indigo", glyph: "code" });
+  });
+
+  it("seeds custom mode from the current effective icon", async () => {
+    const user = userEvent.setup();
+    const view = render(<SessionTree />);
+    await user.click(view.getByRole("button", { name: "工作区" }));
+    await user.click(view.getByRole("radio", { name: "自定义" }));
+    expect(view.getByRole("radio", { name: "自定义" })).toBeChecked();
+    expect(view.getByRole("button", { name: "靛蓝" })).toHaveAttribute("aria-pressed", "true");
+    expect(view.getByRole("textbox", { name: "图标文字" })).toHaveValue("DE");
+  });
+
+  it("omits the icon from a workspace save when it was not edited", async () => {
+    const user = userEvent.setup();
+    const saves: WorkspaceSave[] = [];
+    const view = render(
+      <SessionTree
+        onSave={async (body) => {
+          saves.push(body);
+        }}
+      />,
+    );
+    await user.click(view.getByRole("button", { name: "工作区" }));
+    await user.click(view.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(saves[0]).not.toHaveProperty("icon");
+  });
+
+  it("shows the invalid icon text error and blocks the save", async () => {
+    const user = userEvent.setup();
+    const saves: WorkspaceSave[] = [];
+    const view = render(
+      <SessionTree
+        onSave={async (body) => {
+          saves.push(body);
+        }}
+      />,
+    );
+    await user.click(view.getByRole("button", { name: "工作区" }));
+    await user.click(view.getByRole("radio", { name: "自定义" }));
+    const text = view.getByRole("textbox", { name: "图标文字" });
+    await user.clear(text);
+    await user.type(text, "A<");
+    expect(view.getByText(ICON_TEXT_ERROR)).toBeTruthy();
+    await user.click(view.getByRole("button", { name: "保存" }));
+    expect(saves).toHaveLength(0);
+
+    await user.clear(text);
+    await user.type(text, "ABC");
+    expect(view.getByText(ICON_TEXT_ERROR)).toBeTruthy();
+    await user.click(view.getByRole("button", { name: "保存" }));
+    expect(saves).toHaveLength(0);
+  });
+
+  it("keeps shuffle and restore default as draft-only actions", async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    const view = render(<SessionTree onSave={onSave} />);
+    await user.click(view.getByRole("button", { name: "工作区" }));
+    await user.click(view.getByRole("button", { name: "换一个" }));
+    expect(onSave).not.toHaveBeenCalled();
+    expect(view.getByRole("radio", { name: "自定义" })).toBeChecked();
+    await user.click(view.getByRole("button", { name: "恢复默认" }));
+    expect(onSave).not.toHaveBeenCalled();
+    expect(view.getByRole("radio", { name: "跟随名称" })).toBeChecked();
+  });
+
+  it("saves returning to auto after a custom edit", async () => {
+    const user = userEvent.setup();
+    const saves: WorkspaceSave[] = [];
+    const view = render(
+      <SessionTree
+        onSave={async (body) => {
+          saves.push(body);
+        }}
+      />,
+    );
+    await user.click(view.getByRole("button", { name: "工作区" }));
+    await user.click(view.getByRole("button", { name: "代码" }));
+    expect(view.getByRole("radio", { name: "自定义" })).toBeChecked();
+    await user.click(view.getByRole("button", { name: "恢复默认" }));
+    expect(view.getByRole("radio", { name: "跟随名称" })).toBeChecked();
+    await user.click(view.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(saves[0].icon).toEqual({ mode: "auto" });
+  });
+
+  it("keeps an edited icon draft when a stale current icon arrives", async () => {
+    const user = userEvent.setup();
+    const saves: WorkspaceSave[] = [];
+    const onSave = async (body: WorkspaceSave) => {
+      saves.push(body);
+    };
+    const view = render(<SessionTree onSave={onSave} />);
+    await user.click(view.getByRole("button", { name: "工作区" }));
+    await user.click(view.getByRole("button", { name: "代码" }));
+    await user.click(view.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(saves).toHaveLength(1));
+    view.rerender(
+      <SessionTree
+        onSave={onSave}
+        iconData={{ ...iconData, current: { ...iconCurrent, version: "v1-stale" } }}
+      />,
+    );
+    expect(view.getByRole("radio", { name: "自定义" })).toBeChecked();
+    expect(view.getByRole("button", { name: "代码" })).toHaveAttribute("aria-pressed", "true");
+    await user.click(view.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(saves).toHaveLength(2));
+    expect(saves[1].icon).toEqual({ mode: "custom", color: "indigo", glyph: "code" });
+  });
+
+  it("shows the icon load error with a retry", async () => {
+    const user = userEvent.setup();
+    const onIconRetry = vi.fn();
+    const view = render(
+      <SessionTree
+        iconData={{
+          current: null,
+          catalog: null,
+          error: "无法读取图标设置",
+          onRetry: onIconRetry,
+        }}
+      />,
+    );
+    await user.click(view.getByRole("button", { name: "工作区" }));
+    expect(view.getByText("无法读取图标设置")).toBeTruthy();
+    await user.click(view.getByRole("button", { name: "重试" }));
+    expect(onIconRetry).toHaveBeenCalledOnce();
+  });
+
+  it("shows the icon loading sentence and disables editing while it loads", async () => {
+    const user = userEvent.setup();
+    const view = render(
+      <SessionTree
+        iconData={{ current: null, catalog: null, error: null, onRetry: () => {} }}
+      />,
+    );
+    await user.click(view.getByRole("button", { name: "工作区" }));
+    expect(view.getByText("正在读取图标设置…")).toBeTruthy();
+    expect(view.getByRole("radio", { name: "跟随名称" })).toBeDisabled();
+    expect(view.getByRole("textbox", { name: "图标文字" })).toBeDisabled();
+    expect(view.getByRole("button", { name: "换一个" })).toBeDisabled();
+    expect(view.getByRole("button", { name: "恢复默认" })).toBeDisabled();
+  });
+
+  it("previews unsaved icon choices at every size", async () => {
+    const user = userEvent.setup();
+    const view = render(<SessionTree />);
+    await user.click(view.getByRole("button", { name: "工作区" }));
+    expect(view.getByText("大预览")).toBeTruthy();
+    expect(view.getByText("16px")).toBeTruthy();
+    expect(view.getByText("32px")).toBeTruthy();
+    expect(view.getByText("桌面")).toBeTruthy();
+    const big = view.getByAltText("大预览");
+    const tab16 = view.getByAltText("16px");
+    const tab32 = view.getByAltText("32px");
+    const desktop = view.getByAltText("桌面");
+    expect(big.getAttribute("src")).toContain("mode=auto");
+    expect(big.getAttribute("src")).toContain("variant=app");
+    expect(tab16.getAttribute("src")).toContain("variant=tab");
+    expect(tab32.getAttribute("src")).toContain("variant=tab");
+    expect(desktop.getAttribute("src")).toContain("variant=app");
+    expect(big.getAttribute("src")).toBe(desktop.getAttribute("src"));
+
+    await user.click(view.getByRole("button", { name: "靛蓝" }));
+    expect(tab16.getAttribute("src")).toContain("mode=custom");
+    expect(tab16.getAttribute("src")).toContain("color=indigo");
+    expect(tab16.getAttribute("src")).toContain("text=DE");
+    await user.click(view.getByRole("button", { name: "石板" }));
+    expect(big.getAttribute("src")).toContain("color=slate");
+    expect(big.getAttribute("src")).toContain("text=DE");
+    await user.click(view.getByRole("button", { name: "终端" }));
+    expect(big.getAttribute("src")).toContain("glyph=terminal-window");
+    expect(big.getAttribute("src")).not.toContain("text=");
+
+    const text = view.getByRole("textbox", { name: "图标文字" });
+    await user.clear(text);
+    await user.type(text, "AB");
+    expect(tab32.getAttribute("src")).toContain("text=AB");
+    expect(tab32.getAttribute("src")).not.toContain("glyph=");
   });
 });

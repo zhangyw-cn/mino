@@ -76,7 +76,7 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
   const openNonceRef = useRef(0);
   const listingRequestId = useRef(0);
   const listingAbortRef = useRef<AbortController | null>(null);
-  useWorkspaceIcon();
+  const { data: iconData, refresh: refreshIcon } = useWorkspaceIcon();
 
   const [workspaceName, setWorkspaceName] = useState("mino");
   const [watchEnabled, setWatchEnabled] = useState(true);
@@ -236,7 +236,14 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
     if (saveRequest.current !== request) return;
     setWorkspace(cfg);
     setFulltextEnabled(cfg.fulltextIndex);
-  }, []);
+    if (body.icon) {
+      try {
+        await refreshIcon();
+      } catch {
+        /* a failed icon refresh must not turn a saved workspace into a failed save */
+      }
+    }
+  }, [refreshIcon]);
 
   const loadLLM = useCallback(async () => {
     const request = ++llmRequest.current;
@@ -508,6 +515,7 @@ export function WorkbenchApp({ onOpenPath }: WorkbenchAppProps = {}) {
         llmError={llmError}
         onLLMRetry={() => void loadLLM()}
         onSaveModel={saveModel}
+        iconData={iconData}
       >
         <main className={`grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] ${gridCols}`}>
           <nav
