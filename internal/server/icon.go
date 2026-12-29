@@ -4,9 +4,14 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"html"
+	"io"
 	"net/http"
 	"sort"
+	"strconv"
+	"strings"
 
 	"github.com/zhangyw-cn/mino/internal/config"
 	"github.com/zhangyw-cn/mino/internal/icon"
@@ -152,4 +157,228 @@ func (s *Server) iconPreviewHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	_, _ = w.Write(svg)
+}
+
+const (
+	iconAssetCacheControl = "public, max-age=31536000, immutable"
+	iconRasterBodyLimit   = 1 << 20
+)
+
+var errIconVersionStale = errors.New("icon: version is no longer current")
+
+type manifestIcon struct {
+	Src     string `json:"src"`
+	Sizes   string `json:"sizes"`
+	Type    string `json:"type"`
+	Purpose string `json:"purpose"`
+}
+
+type webManifest struct {
+	ID        string         `json:"id"`
+	Name      string         `json:"name"`
+	ShortName string         `json:"short_name"`
+	StartURL  string         `json:"start_url"`
+	Scope     string         `json:"scope"`
+	Display   string         `json:"display"`
+	Icons     []manifestIcon `json:"icons"`
+}
+
+func manifestFor(name string, state iconState) webManifest {
+	icons := []manifestIcon{
+		{Src: "/icons/" + state.Version + "/app.svg", Sizes: "any", Type: "image/svg+xml", Purpose: "any"},
+		{Src: "/icons/" + state.Version + "/maskable.svg", Sizes: "any", Type: "image/svg+xml", Purpose: "maskable"},
+	}
+	present := make(map[string]struct{}, len(state.Rasters))
+	for _, raster := range state.Rasters {
+		present[raster] = struct{}{}
+	}
+	for _, spec := range icon.RasterSpecs() {
+		if _, ok := present[spec.File]; !ok {
+			continue
+		}
+		// Only the install sizes belong in the manifest; tab-32 and app-180
+		// are page-only icons.
+		if spec.Size != 192 && spec.Size != 512 {
+			continue
+		}
+		purpose := ""
+		switch spec.Variant {
+		case icon.VariantApp:
+			purpose = "any"
+		case icon.VariantMaskable:
+			purpose = "maskable"
+		default:
+			continue
+		}
+		icons = append(icons, manifestIcon{
+			Src:     "/icons/" + state.Version + "/" + spec.File,
+			Sizes:   strconv.Itoa(spec.Size) + "x" + strconv.Itoa(spec.Size),
+			Type:    "image/png",
+			Purpose: purpose,
+		})
+	}
+	return webManifest{
+		ID:        "/",
+		Name:      name,
+		ShortName: name,
+		StartURL:  "/",
+		Scope:     "/",
+		Display:   "standalone",
+		Icons:     icons,
+	}
+}
+
+func (s *Server) manifestHandler(w http.ResponseWriter, _ *http.Request) {
+	state, err := s.workspaceIconState()
+	if err != nil {
+		writeConfigError(w, http.StatusInternalServerError, "无法读取图标")
+		return
+	}
+	w.Header().Set("Content-Type", "application/manifest+json")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	_ = json.NewEncoder(w).Encode(manifestFor(s.cfgName, state))
+}
+
+func iconAssetContentType(file string) string {
+	if strings.HasSuffix(file, ".svg") {
+		return "image/svg+xml"
+	}
+	return "image/png"
+}
+
+func iconAssetNotFound(w http.ResponseWriter, r *http.Request) {
+	// A missing icon must not be cached: the browser retries after it uploads
+	// the PNG and the manifest URL changes.
+	w.Header().Set("Cache-Control", "no-store")
+	http.NotFound(w, r)
+}
+
+func (s *Server) iconAssetHandler(w http.ResponseWriter, r *http.Request) {
+	version := r.PathValue("version")
+	file := r.PathValue("file")
+	data, err := s.iconStore.Read(version, file)
+	if err != nil {
+		if !icon.ValidVersion(version) {
+			iconAssetNotFound(w, r)
+			return
+		}
+		// The current version's SVGs are generated on demand. Old versions are
+		// never prepared here, but their already-written files stay readable.
+		state, stateErr := s.workspaceIconState()
+		if stateErr != nil || state.Version != version {
+			iconAssetNotFound(w, r)
+			return
+		}
+		data, err = s.iconStore.Read(version, file)
+		if err != nil {
+			iconAssetNotFound(w, r)
+			return
+		}
+	}
+	w.Header().Set("Content-Type", iconAssetContentType(file))
+	w.Header().Set("Cache-Control", iconAssetCacheControl)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	_, _ = w.Write(data)
+}
+
+func allowedRasterFile(file string) bool {
+	for _, spec := range icon.RasterSpecs() {
+		if spec.File == file {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) iconRasterHandler(w http.ResponseWriter, r *http.Request) {
+	version := r.PathValue("version")
+	file := r.PathValue("file")
+	if !icon.ValidVersion(version) {
+		http.NotFound(w, r)
+		return
+	}
+	// Gate on the current version before Store.WriteRaster: the store accepts
+	// any valid version and would create a directory for a stale one.
+	state, err := s.workspaceIconState()
+	if err != nil {
+		writeConfigError(w, http.StatusInternalServerError, "无法读取图标")
+		return
+	}
+	if state.Version != version {
+		writeConfigError(w, http.StatusConflict, "图标版本已过期")
+		return
+	}
+
+	r.Body = http.MaxBytesReader(w, r.Body, iconRasterBodyLimit)
+	data, err := io.ReadAll(r.Body)
+	if err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeConfigError(w, http.StatusRequestEntityTooLarge, "图标文件过大")
+			return
+		}
+		writeConfigError(w, http.StatusBadRequest, "无法读取请求")
+		return
+	}
+	if !allowedRasterFile(file) {
+		http.NotFound(w, r)
+		return
+	}
+	if err := icon.ValidateRaster(file, data); err != nil {
+		writeConfigError(w, http.StatusBadRequest, "PNG 图标无效")
+		return
+	}
+	err = s.writeIconRaster(version, file, data)
+	if errors.Is(err, errIconVersionStale) {
+		writeConfigError(w, http.StatusConflict, "图标版本已过期")
+		return
+	}
+	if err != nil {
+		writeConfigError(w, http.StatusInternalServerError, "无法保存图标")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// writeIconRaster re-checks the current version under the config lock so a
+// concurrent icon save cannot make this upload land in a now-stale version.
+func (s *Server) writeIconRaster(version, file string, data []byte) error {
+	s.configMu.Lock()
+	defer s.configMu.Unlock()
+	state, err := s.workspaceIconState()
+	if err != nil {
+		return err
+	}
+	if state.Version != version {
+		return errIconVersionStale
+	}
+	return s.iconStore.WriteRaster(version, file, data)
+}
+
+// iconHeadLinks returns the icon links injected into the first </head> of the
+// served index. The PNG links appear only for files that exist.
+func iconHeadLinks(state iconState) string {
+	href := func(file string) string {
+		return html.EscapeString("/icons/" + state.Version + "/" + file)
+	}
+	var b strings.Builder
+	b.WriteString(`<link rel="icon" type="image/svg+xml" href="` + href("tab.svg") + `" data-mino-icon>`)
+	if hasRaster(state.Rasters, "tab-32.png") {
+		b.WriteString(`<link rel="icon" type="image/png" sizes="32x32" href="` + href("tab-32.png") + `" data-mino-icon>`)
+	}
+	if hasRaster(state.Rasters, "app-180.png") {
+		b.WriteString(`<link rel="apple-touch-icon" sizes="180x180" href="` + href("app-180.png") + `" data-mino-icon>`)
+	}
+	b.WriteString(`<link rel="manifest" href="` + html.EscapeString(state.ManifestHref) + `" data-mino-icon>`)
+	return b.String()
+}
+
+func hasRaster(rasters []string, file string) bool {
+	for _, raster := range rasters {
+		if raster == file {
+			return true
+		}
+	}
+	return false
 }

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"html/template"
@@ -110,6 +111,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/icon", s.iconHandler)
 	mux.HandleFunc("GET /api/icon/options", s.iconOptionsHandler)
 	mux.HandleFunc("GET /api/icon/preview.svg", s.iconPreviewHandler)
+	mux.HandleFunc("GET /manifest.webmanifest", s.manifestHandler)
+	mux.HandleFunc("GET /icons/{version}/{file}", s.iconAssetHandler)
+	mux.HandleFunc("PUT /api/icon/{version}/{file}", s.iconRasterHandler)
 	mux.HandleFunc("GET /api/dev/llm/settings", s.getLLMSettings)
 	mux.HandleFunc("PUT /api/dev/llm/settings", s.putLLMSettings)
 	mux.HandleFunc("POST /api/dev/llm/chat", s.postLLMChat)
@@ -508,9 +512,24 @@ func (s *Server) indexHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "embedded UI unavailable", http.StatusInternalServerError)
 		return
 	}
+	if state, stateErr := s.workspaceIconState(); stateErr == nil {
+		data = injectIconHead(data, iconHeadLinks(state))
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	_, _ = w.Write(data)
+}
+
+func injectIconHead(page []byte, links string) []byte {
+	idx := bytes.Index(page, []byte("</head>"))
+	if idx < 0 {
+		return page
+	}
+	injected := make([]byte, 0, len(page)+len(links))
+	injected = append(injected, page[:idx]...)
+	injected = append(injected, links...)
+	injected = append(injected, page[idx:]...)
+	return injected
 }
 
 type treeNode struct {
