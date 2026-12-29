@@ -16,6 +16,7 @@ const workspace: WorkspaceConfig = {
   fulltextIndex: false,
   fulltextMaxFileBytes: 4194304,
   fulltextMaxTotalBytes: 209715200,
+  icon: { mode: "auto" },
 };
 
 const emptyLLM = {

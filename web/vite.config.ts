@@ -31,6 +31,8 @@ export default defineConfig({
     proxy: {
       "/api": "http://127.0.0.1:52341",
       "/apps": "http://127.0.0.1:52341",
+      "/icons": "http://127.0.0.1:52341",
+      "/manifest.webmanifest": "http://127.0.0.1:52341",
     },
   },
 });

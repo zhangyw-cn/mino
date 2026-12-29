@@ -2,10 +2,19 @@ import { describe, expect, it, vi } from "vitest";
 import {
   collectDirPaths,
   fetchConfig,
+  fetchIconCatalog,
+  fetchIconState,
   patchConfig,
   pruneExpandedPaths,
   type TreeNode,
 } from "./api";
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
 
 const root: TreeNode = {
   name: "",
@@ -97,6 +106,104 @@ describe("config api", () => {
       ),
     );
     await expect(patchConfig({ name: " " })).rejects.toThrow("名称不能为空");
+    vi.unstubAllGlobals();
+  });
+});
+
+describe("icon api", () => {
+  const iconStateBody = {
+    version: "0123456789abcdef",
+    mode: "auto",
+    color: "indigo",
+    mark: { kind: "text", value: "DE" },
+    rasters: [],
+    manifestHref: "/manifest.webmanifest?v=0123456789abcdef",
+  };
+
+  it("parses icon state and catalog", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(jsonResponse(iconStateBody))
+        .mockResolvedValueOnce(
+          jsonResponse({
+            colors: [{ id: "indigo", label: "靛蓝", value: "#3730A3" }],
+            glyphs: [{ id: "terminal-window", label: "终端窗口", path: "M0 0" }],
+          }),
+        ),
+    );
+    await expect(fetchIconState()).resolves.toMatchObject({
+      version: "0123456789abcdef",
+      mode: "auto",
+      color: "indigo",
+      mark: { kind: "text", value: "DE" },
+      rasters: [],
+      manifestHref: "/manifest.webmanifest?v=0123456789abcdef",
+    });
+    await expect(fetchIconCatalog()).resolves.toMatchObject({
+      colors: [{ id: "indigo" }],
+      glyphs: [{ id: "terminal-window" }],
+    });
+    vi.unstubAllGlobals();
+  });
+
+  it("defaults a config response without icon to auto", async () => {
+    vi.stubGlobal("fetch", () =>
+      Promise.resolve(jsonResponse({ name: "demo", port: 9, host: "127.0.0.1" })),
+    );
+    await expect(fetchConfig()).resolves.toMatchObject({ icon: { mode: "auto" } });
+    vi.unstubAllGlobals();
+  });
+
+  it("reads a custom config icon and defaults invalid combinations", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(
+          jsonResponse({
+            name: "demo",
+            icon: { mode: "custom", color: "indigo", glyph: "terminal-window" },
+          }),
+        )
+        .mockResolvedValueOnce(
+          jsonResponse({
+            name: "demo",
+            icon: { mode: "custom", color: "indigo", text: "M" },
+          }),
+        )
+        .mockResolvedValueOnce(
+          jsonResponse({
+            name: "demo",
+            icon: {
+              mode: "custom",
+              color: "indigo",
+              glyph: "terminal-window",
+              text: "M",
+            },
+          }),
+        )
+        .mockResolvedValueOnce(
+          jsonResponse({ name: "demo", icon: { mode: "custom", glyph: "terminal-window" } }),
+        ),
+    );
+    await expect(fetchConfig()).resolves.toMatchObject({
+      icon: { mode: "custom", color: "indigo", glyph: "terminal-window" },
+    });
+    await expect(fetchConfig()).resolves.toMatchObject({
+      icon: { mode: "custom", color: "indigo", text: "M" },
+    });
+    await expect(fetchConfig()).resolves.toMatchObject({ icon: { mode: "auto" } });
+    await expect(fetchConfig()).resolves.toMatchObject({ icon: { mode: "auto" } });
+    vi.unstubAllGlobals();
+  });
+
+  it("throws the server error string for icon endpoints", async () => {
+    vi.stubGlobal("fetch", () =>
+      Promise.resolve(jsonResponse({ error: "无法读取图标" }, 500)),
+    );
+    await expect(fetchIconState()).rejects.toThrow("无法读取图标");
     vi.unstubAllGlobals();
   });
 });
