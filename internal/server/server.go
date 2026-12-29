@@ -17,6 +17,7 @@ import (
 	"github.com/zhangyw-cn/mino/internal/config"
 	"github.com/zhangyw-cn/mino/internal/fulltext"
 	"github.com/zhangyw-cn/mino/internal/httpcall"
+	"github.com/zhangyw-cn/mino/internal/icon"
 	"github.com/zhangyw-cn/mino/internal/prerender"
 	"github.com/zhangyw-cn/mino/internal/ui"
 )
@@ -25,13 +26,14 @@ import (
 var loopbackHosts = []string{"127.0.0.1", "localhost", "[::1]", "::1"}
 
 type Server struct {
-	root     string
-	cfgName  string
-	cat      *catalog.Catalog
-	hub      *Hub
-	pre      *prerender.Service
-	ft       *fulltext.Service
-	mdViewer *template.Template
+	root      string
+	cfgName   string
+	cat       *catalog.Catalog
+	hub       *Hub
+	pre       *prerender.Service
+	ft        *fulltext.Service
+	mdViewer  *template.Template
+	iconStore *icon.Store
 
 	mu           sync.RWMutex
 	configMu     sync.Mutex
@@ -51,6 +53,7 @@ func New(root string, cfgName string, host string, cat *catalog.Catalog, hub *Hu
 		hub:        hub,
 		pre:        pre,
 		mdViewer:   template.Must(template.ParseFS(ui.FS, "viewer_template.html")),
+		iconStore:  icon.NewStore(root),
 		httpClient: httpcall.UpstreamClient(),
 	}
 	s.SetConfiguredHost(host)
@@ -104,6 +107,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/fulltext", s.fulltextHandler)
 	mux.HandleFunc("GET /api/config", s.getConfig)
 	mux.HandleFunc("PATCH /api/config", s.patchConfig)
+	mux.HandleFunc("GET /api/icon", s.iconHandler)
+	mux.HandleFunc("GET /api/icon/options", s.iconOptionsHandler)
+	mux.HandleFunc("GET /api/icon/preview.svg", s.iconPreviewHandler)
 	mux.HandleFunc("GET /api/dev/llm/settings", s.getLLMSettings)
 	mux.HandleFunc("PUT /api/dev/llm/settings", s.putLLMSettings)
 	mux.HandleFunc("POST /api/dev/llm/chat", s.postLLMChat)
@@ -193,12 +199,30 @@ type configJSON struct {
 	FulltextIndex         bool  `json:"fulltextIndex"`
 	FulltextMaxFileBytes  int64 `json:"fulltextMaxFileBytes"`
 	FulltextMaxTotalBytes int64 `json:"fulltextMaxTotalBytes"`
+
+	Icon iconConfigJSON `json:"icon"`
+}
+
+type iconConfigJSON struct {
+	Mode  string `json:"mode"`
+	Color string `json:"color,omitempty"`
+	Glyph string `json:"glyph,omitempty"`
+	Text  string `json:"text,omitempty"`
 }
 
 func configBody(cfg config.Config) configJSON {
 	ignore := cfg.Ignore
 	if ignore == nil {
 		ignore = []string{}
+	}
+	iconConfig := iconConfigJSON{Mode: icon.ModeAuto}
+	if cfg.Icon != nil {
+		iconConfig = iconConfigJSON{
+			Mode:  icon.ModeCustom,
+			Color: cfg.Icon.Color,
+			Glyph: cfg.Icon.Glyph,
+			Text:  cfg.Icon.Text,
+		}
 	}
 	return configJSON{
 		Name:         cfg.Name,
@@ -210,6 +234,8 @@ func configBody(cfg config.Config) configJSON {
 		FulltextIndex:         cfg.FulltextIndex,
 		FulltextMaxFileBytes:  cfg.FulltextMaxFileBytes,
 		FulltextMaxTotalBytes: cfg.FulltextMaxTotalBytes,
+
+		Icon: iconConfig,
 	}
 }
 
@@ -241,6 +267,8 @@ func (s *Server) patchConfig(w http.ResponseWriter, r *http.Request) {
 		FulltextIndex         *bool  `json:"fulltextIndex"`
 		FulltextMaxFileBytes  *int64 `json:"fulltextMaxFileBytes"`
 		FulltextMaxTotalBytes *int64 `json:"fulltextMaxTotalBytes"`
+
+		Icon *config.IconPatch `json:"icon"`
 	}
 	dec := json.NewDecoder(r.Body)
 	if err := dec.Decode(&body); err != nil {
@@ -265,6 +293,8 @@ func (s *Server) patchConfig(w http.ResponseWriter, r *http.Request) {
 		FulltextIndex:         body.FulltextIndex,
 		FulltextMaxFileBytes:  body.FulltextMaxFileBytes,
 		FulltextMaxTotalBytes: body.FulltextMaxTotalBytes,
+
+		Icon: body.Icon,
 	})
 	if err != nil {
 		var cerr *config.Error
