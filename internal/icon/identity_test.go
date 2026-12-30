@@ -55,6 +55,17 @@ func TestAutoIdentityFallsBackToAValidGlyph(t *testing.T) {
 	}
 }
 
+func TestAutoFallbackGlyphDoesNotDependOnRoot(t *testing.T) {
+	first := icon.Resolve(t.TempDir(), "🙂", icon.Recipe{Mode: icon.ModeAuto})
+	second := icon.Resolve(t.TempDir(), "🙂", icon.Recipe{Mode: icon.ModeAuto})
+	if first.Mark.Kind != icon.MarkGlyph {
+		t.Fatalf("mark = %+v", first.Mark)
+	}
+	if first.Mark != second.Mark {
+		t.Fatalf("fallback glyph changed with root: %+v != %+v", first.Mark, second.Mark)
+	}
+}
+
 func TestAutoColorAndVersionFollowRootAndName(t *testing.T) {
 	firstRoot := t.TempDir()
 	secondRoot := t.TempDir()

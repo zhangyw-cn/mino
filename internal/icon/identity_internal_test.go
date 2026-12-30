@@ -1,6 +1,32 @@
 package icon
 
-import "testing"
+import (
+	"encoding/binary"
+	"testing"
+)
+
+func TestAutoColorSeedUsesOnlyCanonicalRootAndRunningName(t *testing.T) {
+	root := t.TempDir()
+	name := "demo"
+	seed := hashFields(canonicalRoot(root), name)
+	want := catalogColors[binary.BigEndian.Uint64(seed[:8])%uint64(len(catalogColors))]
+	if got := Resolve(root, name, Recipe{Mode: ModeAuto}).Color; got != want {
+		t.Fatalf("auto color = %+v, want %+v", got, want)
+	}
+}
+
+func TestAutoFallbackGlyphSeedUsesOnlyTheRunningName(t *testing.T) {
+	for _, name := range []string{"🙂", "---", "  "} {
+		seed := hashFields(name)
+		want := catalogGlyphs[binary.BigEndian.Uint64(seed[:8])%uint64(len(catalogGlyphs))]
+		for _, root := range []string{t.TempDir(), t.TempDir()} {
+			got := Resolve(root, name, Recipe{Mode: ModeAuto}).Mark
+			if got != (Mark{Kind: MarkGlyph, Value: want.ID}) {
+				t.Fatalf("name %q root %q mark = %+v, want %q", name, root, got, want.ID)
+			}
+		}
+	}
+}
 
 func TestVersionForChangesWithLayoutRevision(t *testing.T) {
 	root := t.TempDir()

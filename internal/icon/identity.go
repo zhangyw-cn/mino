@@ -98,12 +98,13 @@ func colorByID(id string) Color {
 
 func resolveAuto(root, runningName string) Identity {
 	canonical := canonicalRoot(root)
-	seed := hashFields(LayoutRevision, canonical, runningName)
-	color := catalogColors[binary.BigEndian.Uint64(seed[:8])%uint64(len(catalogColors))]
+	colorSeed := hashFields(canonical, runningName)
+	color := catalogColors[binary.BigEndian.Uint64(colorSeed[:8])%uint64(len(catalogColors))]
+	nameSeed := hashFields(runningName)
 	id := Identity{
 		Mode:     ModeAuto,
 		Color:    color,
-		Mark:     autoMark(runningName, seed),
+		Mark:     autoMark(runningName, nameSeed),
 		autoRoot: canonical,
 		autoName: runningName,
 	}
@@ -111,7 +112,7 @@ func resolveAuto(root, runningName string) Identity {
 	return id
 }
 
-func autoMark(runningName string, seed [sha256.Size]byte) Mark {
+func autoMark(runningName string, nameSeed [sha256.Size]byte) Mark {
 	runes := make([]rune, 0, 2)
 	for _, r := range runningName {
 		if !unicode.IsLetter(r) && !unicode.IsNumber(r) {
@@ -125,7 +126,7 @@ func autoMark(runningName string, seed [sha256.Size]byte) Mark {
 	if len(runes) > 0 {
 		return Mark{Kind: MarkText, Value: string(runes)}
 	}
-	glyph := catalogGlyphs[binary.BigEndian.Uint64(seed[8:16])%uint64(len(catalogGlyphs))]
+	glyph := catalogGlyphs[binary.BigEndian.Uint64(nameSeed[:8])%uint64(len(catalogGlyphs))]
 	return Mark{Kind: MarkGlyph, Value: glyph.ID}
 }
 
